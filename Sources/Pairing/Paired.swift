@@ -3,17 +3,20 @@
 import Foundation
 import SSHSig
 
-/// A paired device as Board's allowed signers file lists it: the line that
-/// ends in its label.
+/// A paired device as the allowed signers files list it: its line in
+/// Board's file, and any line left in attention's older file, which Board
+/// still reads for orders for one more release.
 public struct PairedDevice: Identifiable, Equatable, Sendable {
   public let id: String
-  /// Its line's key when it reads as P-256, or nil.
+  /// The key of its first line that reads as P-256, or nil.
   public let x963: Data?
-  /// What its line admits: approvals when it names the approval namespace,
-  /// orders when it names the order namespace.
+  /// What its lines admit: approvals when Board's line names the approval
+  /// namespace, orders when either line names the order namespace.
   public let scope: Scope
-  /// Its line in Board's file.
-  public let line: String
+  /// Its line in Board's file, or nil when only attention's file lists it.
+  public let line: String?
+  /// Its line in attention's older file, or nil.
+  public let legacyLine: String?
 
   /// `SHA256:…`, or nil when no line's key reads.
   public var fingerprint: String? { x963.map(Device.fingerprint(x963:)) }
@@ -22,21 +25,32 @@ public struct PairedDevice: Identifiable, Equatable, Sendable {
   /// "iPhone" and the first 8 characters of its id.
   public var fallbackName: String { "iPhone \(id.prefix(8))" }
 
-  /// Every device with a line in Board's file, in the order the file lists
-  /// them, each from its first line. A line counts when one of its fields is
-  /// a device label whose id is a UUID; the id is read in upper case.
-  public static func list(board: String) -> [PairedDevice] {
+  /// Every device with a line in either file, in the order Board's file and
+  /// then attention's lists them, each from its first line in each file. A
+  /// line counts when one of its fields is a device label whose id is a
+  /// UUID; the id is read in upper case. Only an order namespace counts in
+  /// attention's file.
+  public static func list(board: String, attention: String = "") -> [PairedDevice] {
+    let boardLines = deviceLines(board)
+    let attentionLines = deviceLines(attention)
     var ids: [String] = []
-    var devices: [PairedDevice] = []
-    for (id, line) in deviceLines(board) where !ids.contains(id) {
-      ids.append(id)
-      let named = namespaces(line)
+    for (id, _) in boardLines + attentionLines where !ids.contains(id) { ids.append(id) }
+    return ids.map { id in
+      let line = boardLines.first { $0.id == id }?.line
+      let legacyLine = attentionLines.first { $0.id == id }?.line
       var scope: Scope = []
-      if named.contains(approvalNamespace) { scope.insert(.approvals) }
-      if named.contains(orderNamespace) { scope.insert(.orders) }
-      devices.append(PairedDevice(id: id, x963: key(line), scope: scope, line: line))
+      if let line {
+        let named = namespaces(line)
+        if named.contains(approvalNamespace) { scope.insert(.approvals) }
+        if named.contains(orderNamespace) { scope.insert(.orders) }
+      }
+      if let legacyLine, namespaces(legacyLine).contains(orderNamespace) {
+        scope.insert(.orders)
+      }
+      return PairedDevice(
+        id: id, x963: [line, legacyLine].lazy.compactMap { $0.flatMap(key) }.first,
+        scope: scope, line: line, legacyLine: legacyLine)
     }
-    return devices
   }
 
   /// The namespaces a line's `namespaces="…"` option lists, or none.

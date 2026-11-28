@@ -760,3 +760,78 @@ struct MacLineTests {
     #expect(MacLine.key(of: "not a line") == nil)
   }
 }
+
+/// Board still checks orders against attention's older file for one more
+/// release, so pairing and removing a phone clear its lines there too. Each
+/// test uses temporary files only.
+struct LegacyFileTests {
+  let mac = "owner ecdsa-sha2-nistp256 AAAAmac attention\n"
+
+  @Test func removing_a_phone_deletes_its_line_from_boards_and_attentions_files() throws {
+    let phone = device()
+    let other = device()
+    let board = try temporary(
+      "board", mac + AllowedSigners.boardLine(phone, scope: .suggested)! + "\n")
+    let order =
+      "owner namespaces=\"attention/order/v1\" "
+      + openSSHPublicKey(x963: phone.x963, comment: phone.label)
+    let kept = "owner B \(other.label)\n"
+    let attention = try temporary("attention", mac + order + "\n" + kept)
+    try AllowedSignersFile.unpair(phone.id, board: board, attention: attention)
+    #expect(try String(contentsOf: board, encoding: .utf8) == mac)
+    #expect(try String(contentsOf: attention, encoding: .utf8) == mac + kept)
+  }
+
+  @Test func pairing_again_writes_boards_one_line_and_clears_attentions() throws {
+    let phone = device()
+    let board = try temporary("board", mac)
+    let attention = try temporary("attention", mac + "owner C \(phone.label)\n")
+    try AllowedSignersFile.pair(phone, scope: [.approvals], board: board, attention: attention)
+    #expect(
+      try String(contentsOf: board, encoding: .utf8)
+        == mac + AllowedSigners.boardLine(phone, scope: [.approvals])! + "\n")
+    #expect(try String(contentsOf: attention, encoding: .utf8) == mac)
+  }
+
+  @Test func pairing_leaves_a_missing_attention_file_missing() throws {
+    let phone = device()
+    let board = try temporary("board", mac)
+    let attention = try directory().appendingPathComponent("absent")
+    try AllowedSignersFile.pair(phone, scope: .suggested, board: board, attention: attention)
+    #expect(!FileManager.default.fileExists(atPath: attention.path))
+  }
+
+  @Test func a_phone_with_an_order_line_in_attentions_file_alone_is_listed_with_orders() {
+    let phone = device()
+    let order =
+      "owner namespaces=\"attention/order/v1\" "
+      + openSSHPublicKey(x963: phone.x963, comment: phone.label)
+    let listed = PairedDevice.list(board: mac, attention: mac + order + "\n")
+    #expect(listed.map(\.id) == [phone.id])
+    #expect(listed.first?.scope == [.orders])
+    #expect(listed.first?.legacyLine == order)
+  }
+
+  @Test func a_phone_in_both_files_lists_once_with_the_scopes_of_both() {
+    let phone = device()
+    let board = mac + AllowedSigners.boardLine(phone, scope: [.approvals])! + "\n"
+    let order =
+      "owner namespaces=\"attention/order/v1\" "
+      + openSSHPublicKey(x963: phone.x963, comment: phone.label)
+    let listed = PairedDevice.list(board: board, attention: order + "\n")
+    #expect(listed.count == 1)
+    #expect(listed.first?.scope == .suggested)
+    #expect(listed.first?.line == AllowedSigners.boardLine(phone, scope: [.approvals]))
+  }
+}
+
+struct CommentedKeyTests {
+  @Test func a_comment_holding_this_macs_line_is_kept_byte_for_byte() throws {
+    let macKey = key().x963Representation
+    let line = AllowedSigners.macLine(x963: macKey, comment: "board")
+    let before = "# \(line)\n"
+    let file = try temporary("allowed_signers", before)
+    try AllowedSignersFile.setOwn(file, key: macKey, line: line)
+    #expect(try String(contentsOf: file, encoding: .utf8) == before + line + "\n")
+  }
+}

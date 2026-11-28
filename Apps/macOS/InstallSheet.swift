@@ -376,9 +376,12 @@ struct InstallSheet: View {
     case .refused(let refusal):
       notAdded(
         lede: "The file was not changed. Read its lines and fix its permissions, then try again.",
-        message: refusal.errorDescription ?? "", exit: refusal.summary)
+        message: refusal.errorDescription ?? "", exit: refusal.summary,
+        code: commands(refusal.path))
     case .failed(let message):
-      notAdded(lede: "The file was not changed.", message: message, exit: nil)
+      notAdded(
+        lede: "The file was not changed.", message: message, exit: nil,
+        code: commands(SignersFiles.board.path))
     }
   }
 
@@ -429,7 +432,8 @@ struct InstallSheet: View {
   }
 
   /// The key exists and the line is shown; nothing is written yet. While
-  /// macOS's Touch ID panel is up, both buttons wait.
+  /// macOS's Touch ID panel is up, the row shortens to the file it adds to,
+  /// the guide goes, and both buttons wait.
   private func signingLine(_ line: String, kept: MacLine.Kept, authorizing: Bool) -> some View {
     Group {
       Text("Let this Mac sign").font(.title2.bold())
@@ -437,26 +441,32 @@ struct InstallSheet: View {
         .foregroundStyle(.secondary)
         .fixedSize(horizontal: false, vertical: true)
       VStack(alignment: .leading, spacing: 0) {
-        signingRow(
-          "checkmark", "Approvals and orders", status: nil,
-          Text(
-            "Adds to \(code(signersFile)). Lets this key sign approvals, your own writes and orders."
-          )
-        ) {
-          Text(line)
-            .font(.caption.monospaced())
-            .textSelection(.enabled)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.vertical, 6).padding(.horizontal, 8)
-            .background(Color(nsColor: .textBackgroundColor), in: .rect(cornerRadius: 5))
-            .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(.separator))
-            .padding(.top, 6)
-          Text(kept.sentence).font(.caption).foregroundStyle(.secondary).padding(.top, 4)
+        if authorizing {
+          signingRow(
+            "checkmark", "Approvals and orders", status: nil,
+            Text("Adds to \(code(signersFile))."))
+        } else {
+          signingRow(
+            "checkmark", "Approvals and orders", status: nil,
+            Text(
+              "Adds to \(code(signersFile)). Lets this key sign approvals, your own writes and orders."
+            )
+          ) {
+            Text(line)
+              .font(.caption.monospaced())
+              .textSelection(.enabled)
+              .fixedSize(horizontal: false, vertical: true)
+              .frame(maxWidth: .infinity, alignment: .leading)
+              .padding(.vertical, 6).padding(.horizontal, 8)
+              .background(Color(nsColor: .textBackgroundColor), in: .rect(cornerRadius: 5))
+              .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(.separator))
+              .padding(.top, 6)
+            Text(kept.sentence).font(.caption).foregroundStyle(.secondary).padding(.top, 4)
+          }
         }
       }
       .modifier(Box())
-      signingGuide
+      if !authorizing { signingGuide }
       footer(meta: false) {
         Button("Not Now", action: model.close).keyboardShortcut(.cancelAction)
           .disabled(authorizing)
@@ -524,11 +534,13 @@ struct InstallSheet: View {
 
   /// Board would not trust the file, or could not read or write it. The
   /// file is unchanged.
-  private func notAdded(lede: String, message: String, exit: String?) -> some View {
+  private func notAdded(lede: String, message: String, exit: String?, code: [String])
+    -> some View
+  {
     Group {
       failedTitle("Board did not add the line")
       Text(lede).fixedSize(horizontal: false, vertical: true)
-      failure(message: message, exit: exit)
+      failure(message: message, exit: exit, code: code)
       footer(meta: false) {
         Button("Show in Finder") { reveal(SignersFiles.board.path) }
         Button("Close", action: model.close).keyboardShortcut(.cancelAction)
@@ -557,10 +569,18 @@ struct InstallSheet: View {
     .font(.title2.bold())
   }
 
-  /// A failure's message and, below it, how it ended.
-  private func failure(message: String, exit: String?) -> some View {
+  /// The path and commands a refusal of `path` names, as the message
+  /// writes them, longest first so a command wins over the path inside it.
+  private func commands(_ path: String) -> [String] {
+    let shown = homeAsTilde(path)
+    return ["sudo chown $USER \(shown)", "chmod 644 \(shown)", shown]
+  }
+
+  /// A failure's message, with each of `code` in the monospaced font, and,
+  /// below it, how it ended.
+  private func failure(message: String, exit: String?, code: [String] = []) -> some View {
     VStack(alignment: .leading, spacing: 6) {
-      Text(homeAsTilde(message)).font(.callout).textSelection(.enabled)
+      monospacing(homeAsTilde(message), code).font(.callout).textSelection(.enabled)
         .fixedSize(horizontal: false, vertical: true)
       if let exit {
         Text(exit).font(.caption.monospaced()).foregroundStyle(.secondary)
@@ -582,8 +602,9 @@ struct InstallSheet: View {
     HStack(alignment: .top, spacing: 12) {
       Image(systemName: symbol).frame(width: 18)
       VStack(alignment: .leading, spacing: 2) {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
           Text(title).fontWeight(.semibold)
+          Spacer(minLength: 0)
           if let status { Text(status).font(.caption).foregroundStyle(.secondary) }
         }
         detail.font(.caption).foregroundStyle(.secondary)
@@ -713,6 +734,25 @@ private struct Box: ViewModifier {
 /// A path or command, in the monospaced font, inside running text.
 private func code(_ text: String) -> Text {
   Text(text).font(.caption.monospaced())
+}
+
+/// `text` with each occurrence of a span in `spans` in the monospaced font.
+/// At each place the first span that matches wins, so list longer spans
+/// before the ones they contain.
+private func monospacing(_ text: String, _ spans: [String]) -> Text {
+  var result = Text("")
+  var plain = ""
+  var rest = Substring(text)
+  while !rest.isEmpty {
+    if let span = spans.first(where: { !$0.isEmpty && rest.hasPrefix($0) }) {
+      result = Text("\(result)\(plain)\(code(span))")
+      plain = ""
+      rest = rest.dropFirst(span.count)
+    } else if let character = rest.popFirst() {
+      plain.append(character)
+    }
+  }
+  return Text("\(result)\(plain)")
 }
 
 /// "a and b", or "a, b and c".

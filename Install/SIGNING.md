@@ -19,8 +19,12 @@ This Mac's line names all three and ends in `board`. A paired iPhone's line
 names approvals, orders or both, as you chose when you paired it, and ends in
 `board-app/device/<id>`.
 
-Board does not read `~/.config/attention/allowed_signers` any more. Lines
-left there do nothing.
+For one more release, Board still checks an order against the older
+`~/.config/attention/allowed_signers` when its own file does not admit the
+key, and warns that it did. An iPhone paired before this release may have
+its order line there. Pairing an iPhone again, or removing it in the Board
+window, deletes its lines from both files, and the window lists a line left
+in the older file.
 
 ## Let this Mac sign
 

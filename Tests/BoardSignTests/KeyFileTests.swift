@@ -64,6 +64,27 @@ struct KeyFileTests {
     #expect(try String(contentsOf: keys.attention, encoding: .utf8) == "blob")
   }
 
+  @Test func a_link_that_cannot_be_left_keeps_the_key_at_attentions_path_alone() throws {
+    try write(keys.attention, "blob")
+    let folder = keys.attention.deletingLastPathComponent()
+    // attention's folder is read-only, so no link can be made in it.
+    try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder.path)
+    defer {
+      try? FileManager.default.setAttributes(
+        [.posixPermissions: 0o755], ofItemAtPath: folder.path)
+    }
+    guard case .unmoved(let file, let problem) = keys.locate() else {
+      Issue.record("the key moved")
+      return
+    }
+    #expect(file == keys.attention)
+    #expect(problem.contains(keys.attention.path), "\(problem)")
+    #expect(try String(contentsOf: keys.attention, encoding: .utf8) == "blob")
+    #expect(
+      (try? FileManager.default.destinationOfSymbolicLink(atPath: keys.attention.path)) == nil)
+    #expect(!FileManager.default.fileExists(atPath: keys.current.path))
+  }
+
   private func write(_ file: URL, _ text: String) throws {
     try FileManager.default.createDirectory(
       at: file.deletingLastPathComponent(), withIntermediateDirectories: true)

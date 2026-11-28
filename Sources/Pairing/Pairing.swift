@@ -280,6 +280,22 @@ public enum AllowedSignersFile {
     try rewrite(file) { PairedDevice.replacing(id, in: $0, with: line) }
   }
 
+  /// Writes the device's one line to Board's file, or removes it when it may
+  /// sign nothing, then removes the device's lines from attention's older
+  /// file. Board still checks orders against that file for one more
+  /// release, so a line left there would keep a phone's old scope. A missing
+  /// attention file stays missing.
+  public static func pair(_ device: Device, scope: Scope, board: URL, attention: URL) throws {
+    try update(board, device: device.id, line: AllowedSigners.boardLine(device, scope: scope))
+    try remove(device: device.id, from: [attention])
+  }
+
+  /// Removes every line that names the device from Board's file and from
+  /// attention's older file, which Board still reads for orders.
+  public static func unpair(_ id: String, board: URL, attention: URL) throws {
+    try remove(device: id, from: [board, attention])
+  }
+
   /// Writes this Mac's own `line` to `file`: it replaces every line that
   /// holds `key`, where the first of them stood, or ends the file, and keeps
   /// every other line byte for byte. It returns the other lines it kept. A

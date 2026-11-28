@@ -88,5 +88,5 @@ this Mac's line to Board's allowed signers file
 
 At pairing the Mac keeps the name the phone gave and the time, in its own
 defaults. They are shown and never trusted: what a phone may sign comes
-from the allowed signers file alone. A phone paired before the Mac kept names shows as
+from the allowed signers files alone. A phone paired before the Mac kept names shows as
 "iPhone" and the first 8 characters of its id until it pairs again.

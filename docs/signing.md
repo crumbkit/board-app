@@ -19,17 +19,17 @@ here, with CryptoKit, in `Pairing`.
 - `SSHSig` owns the bytes of every SSH signature: the namespaces, the SSHSIG
   blob and armor, the statement layouts and the text of an allowed signers
   line (`AllowedSigners`). `Pairing` owns the pairing transcript and checks
-  its proof; it may import CryptoKit. The namespace constants have `package` access, so the
-  apps reach a namespace only through `Approval` or an `AllowedSigners` line.
+  its proof; it may import CryptoKit. The namespaces have `package` access, so
+  apps reach one only through `Approval` or an `AllowedSigners` line.
 - `board-sign` owns the Mac's key. It moves the older `attention-sign`'s
   key to Board's folder and leaves a link. `board-sign line` prints the
-  Mac's line, so neither `bin/setup` nor the app holds a namespace.
+  Mac's line, so `bin/setup` and the app hold no namespace.
 - `PhoneKey` owns the phone's key: it signs approvals and the pairing proof.
   The Mac's pairing sheet and its signing step (`MacSigning`) may use
   LocalAuthentication for Touch ID.
-- `AllowedSignersFile.update`, `AllowedSignersFile.setOwn` and `bin/setup`
-  are the only writers of Board's allowed signers file. Review keeps this;
-  no gate checks it.
+- `AllowedSignersFile` and `bin/setup` are the only writers of the allowed
+  signers files; Board.app only removes lines from attention's. Review, not
+  a gate, keeps this.
 
 `bin/check-signing`, run by `bin/lint`, holds a fixed list of signing
 literals: the framework names, the Secure Enclave and key APIs, the

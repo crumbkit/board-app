@@ -48,6 +48,7 @@ requirement = """
 - Pairing (Sources/Pairing/Pairing.swift): String(format:) has a literal format with one %u for its one UInt32 argument, and open and rename receive Swift strings that the call bridges for its own duration.
 - Launcher (Sources/Launcher/Config.swift, EvidenceFiles.swift, Runner.swift): no pointer outlives the function that made it. Config and EvidenceFiles pass pointers that are valid for the one POSIX call, and strerror's text is copied at once. Runner's spawn keeps its spawn attributes, file actions and duplicated arguments until its deferred cleanup, after posix_spawn returns. It passes the process's environ to posix_spawn, which only reads it during the call, and nothing in the program changes the environment.
 - board-sign (Sources/board-sign/main.swift): the Unmanaged error that the key's access-control call fills in is only described in the failure message.
+- board-sign (Sources/board-sign/KeyFile.swift): rename receives Swift strings that the call bridges for its own duration.
 - SSHSigTests (Tests/SSHSigTests/ManifestTests.swift): String(format:) has a literal format with one integer conversion for its one byte.
 """
 reason = "These modules call the C library and Foundation's format API, which strict memory safety marks unsafe. Each use sits on the single expression that needs it, and no pointer outlives the function that made it."
@@ -60,6 +61,7 @@ realizations = [
   "Sources/Launcher/EvidenceFiles.swift",
   "Sources/Launcher/Runner.swift",
   "Sources/board-sign/main.swift",
+  "Sources/board-sign/KeyFile.swift",
   "Tests/SSHSigTests/ManifestTests.swift",
 ]
 
