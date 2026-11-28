@@ -736,16 +736,17 @@ private func code(_ text: String) -> Text {
   Text(text).font(.caption.monospaced())
 }
 
-/// `text` with each occurrence of a span in `spans` in the monospaced font.
-/// At each place the first span that matches wins, so list longer spans
-/// before the ones they contain.
+/// `text` with each occurrence of a span in `spans` in the 11 pt monospaced
+/// font the mockup draws, inside the failure's 12 pt text. At each place the
+/// first span that matches wins, so list longer spans before the ones they
+/// contain.
 private func monospacing(_ text: String, _ spans: [String]) -> Text {
   var result = Text("")
   var plain = ""
   var rest = Substring(text)
   while !rest.isEmpty {
     if let span = spans.first(where: { !$0.isEmpty && rest.hasPrefix($0) }) {
-      result = Text("\(result)\(plain)\(code(span))")
+      result = Text("\(result)\(plain)\(Text(span).font(.system(size: 11, design: .monospaced)))")
       plain = ""
       rest = rest.dropFirst(span.count)
     } else if let character = rest.popFirst() {

@@ -85,6 +85,31 @@ struct KeyFileTests {
     #expect(!FileManager.default.fileExists(atPath: keys.current.path))
   }
 
+  @Test func attentions_path_holds_the_key_itself_while_the_link_is_made() throws {
+    try write(keys.attention, "blob")
+    var keys = self.keys
+    let attention = keys.attention
+    var seen: (link: String?, text: String?) = (nil, nil)
+    keys.beforeLink = {
+      // nil is right for each: no link there, or no text to read.
+      seen = (
+        try? FileManager.default.destinationOfSymbolicLink(atPath: attention.path),
+        try? String(contentsOf: attention, encoding: .utf8)
+      )
+      throw CocoaError(.fileWriteUnknown)
+    }
+    guard case .unmoved(let file, _) = keys.locate() else {
+      Issue.record("the key moved")
+      return
+    }
+    // At that step attention's path is still the key itself, not a link.
+    #expect(seen.link == nil)
+    #expect(seen.text == "blob")
+    #expect(file == keys.attention)
+    #expect(try String(contentsOf: keys.attention, encoding: .utf8) == "blob")
+    #expect(!FileManager.default.fileExists(atPath: keys.current.path))
+  }
+
   private func write(_ file: URL, _ text: String) throws {
     try FileManager.default.createDirectory(
       at: file.deletingLastPathComponent(), withIntermediateDirectories: true)

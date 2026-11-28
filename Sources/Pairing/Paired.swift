@@ -62,27 +62,48 @@ public struct PairedDevice: Identifiable, Equatable, Sendable {
   /// `text` without every line that names the device: a line with its
   /// label as a field, and a line from which OpenSSH could read the key of
   /// such a line in `files`, whatever its comment, principals or options.
-  /// Comments, blank lines and every other line stay as they were.
+  /// Comments, blank lines and every other line stay byte for byte, each
+  /// with its own ending.
   public static func removing(_ id: String, keyedIn files: [String], from text: String) -> String {
     let id = id.uppercased()
     let labelled = files.flatMap { lines($0) }.filter { label(of: $0) == id }
     let needles = Set(labelled.flatMap(Self.keys)).map(needle)
-    // A kept CRLF line is written back with LF alone, which OpenSSH reads
-    // the same.
-    var kept = split(text, keepingEmpty: true)
-    if kept.last == "" { kept.removeLast() }
-    kept.removeAll { line in
-      guard !isComment(line) else { return false }
-      return label(of: line) == id || needles.contains { carries(line, $0) }
-    }
-    return kept.isEmpty ? "" : kept.joined(separator: "\n") + "\n"
+    return MacLine.raw(text).filter { raw in
+      let line = MacLine.trimmed(raw)
+      guard !isComment(line) else { return true }
+      return !(label(of: line) == id || needles.contains { carries(line, $0) })
+    }.joined()
   }
 
   /// `text` with every line that names the device replaced by `line` at the
   /// end, or removed when it is nil, as pairing again writes it.
   public static func replacing(_ id: String, in text: String, with line: String?) -> String {
     let kept = removing(id, keyedIn: [text], from: text)
-    return line.map { kept + $0 + "\n" } ?? kept
+    guard let line else { return kept }
+    return kept + (kept.isEmpty || kept.hasSuffix("\n") ? "" : "\n") + line + "\n"
+  }
+
+  /// Every device that Board's file and attention's older file list, read
+  /// from disk. A missing file lists none. Board's file must read; when
+  /// attention's does not, the devices of Board's file are still listed
+  /// and the error is returned beside them.
+  public static func read(board: URL, attention: URL) throws -> (
+    devices: [PairedDevice], attentionProblem: (any Error)?
+  ) {
+    let boardText = try text(board)
+    do {
+      return (list(board: boardText, attention: try text(attention)), nil)
+    } catch {
+      return (list(board: boardText), error)
+    }
+  }
+
+  private static func text(_ file: URL) throws -> String {
+    do {
+      return try String(contentsOf: file, encoding: .utf8)
+    } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+      return ""
+    }
   }
 
   /// The bytes that OpenSSH's base64 reading of a key must contain: the

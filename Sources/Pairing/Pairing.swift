@@ -280,14 +280,22 @@ public enum AllowedSignersFile {
     try rewrite(file) { PairedDevice.replacing(id, in: $0, with: line) }
   }
 
-  /// Writes the device's one line to Board's file, or removes it when it may
-  /// sign nothing, then removes the device's lines from attention's older
-  /// file. Board still checks orders against that file for one more
-  /// release, so a line left there would keep a phone's old scope. A missing
-  /// attention file stays missing.
+  /// Removes the device's lines from attention's older file, then writes its
+  /// one line to Board's file, or removes it there when it may sign nothing.
+  /// Board still checks orders against the older file for one more release,
+  /// so a line left there would keep a phone's old scope. A line there goes
+  /// when it holds the device's label, or a key that a labelled line in
+  /// either file holds, or the device's key, whatever its comment. The older
+  /// file goes first, so when it is refused Board's file is unchanged too. A
+  /// missing older file stays missing, and one holding no line of the device
+  /// is not written, so it is not refused.
   public static func pair(_ device: Device, scope: Scope, board: URL, attention: URL) throws {
+    let keyed = [
+      try read(board), try read(attention),
+      "owner " + openSSHPublicKey(x963: device.x963, comment: device.label),
+    ]
+    try rewrite(attention) { PairedDevice.removing(device.id, keyedIn: keyed, from: $0) }
     try update(board, device: device.id, line: AllowedSigners.boardLine(device, scope: scope))
-    try remove(device: device.id, from: [attention])
   }
 
   /// Removes every line that names the device from Board's file and from
@@ -315,12 +323,15 @@ public enum AllowedSignersFile {
   /// new text goes to a file beside it with that mode first, then replaces
   /// it in one rename, so no reader sees a partial file or a wider mode. A
   /// file that cannot be read is left as it was and the error is thrown, so
-  /// a failed read never drops the other lines.
+  /// a failed read never drops the other lines. A file whose text the change
+  /// leaves as it is is not written, so it is not refused either; a file
+  /// Board would not trust is refused before any write.
   private static func rewrite(_ file: URL, _ change: (String) -> String) throws {
     let manager = FileManager.default
     let target = file.resolvingSymlinksInPath()
     var existing = ""
     var mode = 0o644
+    var refused: Refusal?
     if (try? manager.destinationOfSymbolicLink(atPath: file.path)) != nil,
       !manager.fileExists(atPath: target.path)
     {
@@ -335,16 +346,14 @@ public enum AllowedSignersFile {
       guard let owner = (attributes[.ownerAccountID] as? NSNumber)?.uint32Value else {
         throw CocoaError(.fileReadUnknown, userInfo: [NSFilePathErrorKey: target.path])
       }
-      if let refusal = refusal(
+      refused = refusal(
         path: target.path, mode: mode, ownerID: owner,
         ownerName: attributes[.ownerAccountName] as? String, user: getuid())
-      {
-        throw refusal
-      }
       existing = try String(contentsOf: target, encoding: .utf8)
     }
     let text = change(existing)
     guard text != existing else { return }
+    if let refused { throw refused }
     let folder = target.deletingLastPathComponent()
     try manager.createDirectory(at: folder, withIntermediateDirectories: true)
     let temporary = folder.appendingPathComponent(

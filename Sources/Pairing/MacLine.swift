@@ -92,7 +92,7 @@ public enum MacLine {
   }
 
   /// The lines of `text`, each with its own ending: LF, CRLF or none.
-  private static func raw(_ text: String) -> [String] {
+  static func raw(_ text: String) -> [String] {
     var lines: [String] = []
     var start = text.utf8.startIndex
     for index in text.utf8.indices where text.utf8[index] == UInt8(ascii: "\n") {
@@ -105,7 +105,7 @@ public enum MacLine {
   }
 
   /// A line without its LF or CRLF ending.
-  private static func trimmed(_ line: String) -> String {
+  static func trimmed(_ line: String) -> String {
     var line = Substring(line)
     if line.utf8.last == UInt8(ascii: "\n") { line = line.dropLast() }
     // "\r\n" is one Character, so dropLast above took both.

@@ -42,12 +42,13 @@ final class BoardWindowModel {
   func refresh() async {
     do {
       let notes = PhoneNotes.all()
-      phones = try SignersFiles.paired().map { device in
+      let paired = try SignersFiles.paired()
+      phones = paired.devices.map { device in
         Phone(
           device: device, name: notes[device.id]?.name ?? device.fallbackName,
           paired: notes[device.id]?.paired)
       }
-      phonesProblem = nil
+      phonesProblem = paired.problem
     } catch {
       phonesProblem =
         "Board could not read the allowed signers files: \(error.localizedDescription)"

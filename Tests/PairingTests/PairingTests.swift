@@ -835,3 +835,94 @@ struct CommentedKeyTests {
     #expect(try String(contentsOf: file, encoding: .utf8) == before + line + "\n")
   }
 }
+
+/// Round 2: an untrusted older file blocks only a change it would need, the
+/// older file is cleared first, and its other lines stay byte for byte.
+struct LegacyFileTrustTests {
+  let mac = "owner ecdsa-sha2-nistp256 AAAAmac attention\n"
+
+  private func untrusted(_ text: String) throws -> URL {
+    let file = try temporary("attention", text)
+    try FileManager.default.setAttributes([.posixPermissions: 0o666], ofItemAtPath: file.path)
+    return file
+  }
+
+  @Test func an_untrusted_older_file_with_no_line_of_the_phone_does_not_stop_pairing() throws {
+    let phone = device()
+    let board = try temporary("board", mac)
+    let attention = try untrusted(mac)
+    try AllowedSignersFile.pair(phone, scope: .suggested, board: board, attention: attention)
+    #expect(
+      try String(contentsOf: board, encoding: .utf8)
+        == mac + AllowedSigners.boardLine(phone, scope: .suggested)! + "\n")
+    #expect(try String(contentsOf: attention, encoding: .utf8) == mac)
+  }
+
+  @Test func an_untrusted_older_file_with_no_line_of_the_phone_does_not_stop_removal() throws {
+    let phone = device()
+    let board = try temporary("board", mac + "owner A \(phone.label)\n")
+    let attention = try untrusted(mac)
+    try AllowedSignersFile.unpair(phone.id, board: board, attention: attention)
+    #expect(try String(contentsOf: board, encoding: .utf8) == mac)
+  }
+
+  @Test func an_untrusted_older_file_holding_the_phone_refuses_and_leaves_both_files() throws {
+    let phone = device()
+    let board = try temporary("board", mac)
+    let before = mac + "owner C \(phone.label)\n"
+    let attention = try untrusted(before)
+    #expect(throws: AllowedSignersFile.Refusal.self) {
+      try AllowedSignersFile.pair(phone, scope: .suggested, board: board, attention: attention)
+    }
+    #expect(try String(contentsOf: board, encoding: .utf8) == mac)
+    #expect(try String(contentsOf: attention, encoding: .utf8) == before)
+  }
+
+  @Test func pairing_again_removes_an_older_line_of_the_phones_key_under_another_comment() throws {
+    let phone = device()
+    let board = try temporary(
+      "board", mac + AllowedSigners.boardLine(phone, scope: .suggested)! + "\n")
+    let copy =
+      "owner namespaces=\"attention/order/v1\" "
+      + openSSHPublicKey(x963: phone.x963, comment: "hand made")
+    let attention = try temporary("attention", mac + copy + "\n")
+    try AllowedSignersFile.pair(phone, scope: [.approvals], board: board, attention: attention)
+    #expect(try String(contentsOf: attention, encoding: .utf8) == mac)
+  }
+
+  @Test func removal_keeps_the_other_lines_of_the_older_file_byte_for_byte() throws {
+    let phone = device()
+    let board = try temporary("board", mac)
+    let before = "# mine\r\nowner B other\r\nowner C \(phone.label)\r\nowner D last"
+    let attention = try temporary("attention", before)
+    try AllowedSignersFile.unpair(phone.id, board: board, attention: attention)
+    #expect(
+      try String(contentsOf: attention, encoding: .utf8)
+        == "# mine\r\nowner B other\r\nowner D last")
+  }
+
+  @Test func an_unreadable_older_file_still_lists_boards_phones_and_names_its_error() throws {
+    let phone = device()
+    let board = try temporary(
+      "board", mac + AllowedSigners.boardLine(phone, scope: .suggested)! + "\n")
+    let attention = try temporary("attention", mac)
+    try FileManager.default.setAttributes([.posixPermissions: 0o200], ofItemAtPath: attention.path)
+    defer {
+      try? FileManager.default.setAttributes(
+        [.posixPermissions: 0o644], ofItemAtPath: attention.path)
+    }
+    let listing = try PairedDevice.read(board: board, attention: attention)
+    #expect(listing.devices.map(\.id) == [phone.id])
+    #expect(listing.attentionProblem != nil)
+  }
+
+  @Test func a_missing_older_file_lists_boards_phones_with_no_problem() throws {
+    let phone = device()
+    let board = try temporary(
+      "board", mac + AllowedSigners.boardLine(phone, scope: .suggested)! + "\n")
+    let listing = try PairedDevice.read(
+      board: board, attention: try directory().appendingPathComponent("absent"))
+    #expect(listing.devices.map(\.id) == [phone.id])
+    #expect(listing.attentionProblem == nil)
+  }
+}

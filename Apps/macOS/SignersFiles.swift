@@ -28,9 +28,17 @@ enum SignersFiles {
     try AllowedSignersFile.unpair(id, board: board, attention: attention)
   }
 
-  /// The devices the files admit. A missing file admits none.
-  static func paired() throws -> [PairedDevice] {
-    PairedDevice.list(board: try read(board), attention: try read(attention))
+  /// The devices the files admit, and why attention's older file could not
+  /// be read, when it could not. A missing file admits none. Board's file
+  /// must read; an unreadable older file still lists Board's devices.
+  static func paired() throws -> (devices: [PairedDevice], problem: String?) {
+    let listing = try PairedDevice.read(board: board, attention: attention)
+    return (
+      listing.devices,
+      listing.attentionProblem.map {
+        "Board could not read \(shown(attention)), so a phone whose order line is only there is not shown: \($0.localizedDescription)"
+      }
+    )
   }
 
   /// Writes this Mac's own line, replacing any line with its key, and

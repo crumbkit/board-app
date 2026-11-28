@@ -4,8 +4,13 @@
 // and the old attention-sign signs with the same key.
 import Foundation
 
-nonisolated struct KeyFile: Sendable {
+nonisolated struct KeyFile {
   let home: URL
+
+  /// Runs after the key has its second name at Board's path and before the
+  /// link is made beside the old key. Tests use it to look at that step and
+  /// to make the step fail; board-sign leaves it nil.
+  var beforeLink: (() throws -> Void)? = nil
 
   /// `~/.config/board/secure-enclave-key`.
   var current: URL { home.appendingPathComponent(".config/board/secure-enclave-key") }
@@ -50,6 +55,7 @@ nonisolated struct KeyFile: Sendable {
     let link = attention.deletingLastPathComponent()
       .appendingPathComponent(".\(attention.lastPathComponent).\(UUID().uuidString)")
     do {
+      try beforeLink?()
       try manager.createSymbolicLink(at: link, withDestinationURL: current)
       guard unsafe rename(link.path, attention.path) == 0 else {
         throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
