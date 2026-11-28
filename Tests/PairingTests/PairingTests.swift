@@ -926,3 +926,48 @@ struct LegacyFileTrustTests {
     #expect(listing.attentionProblem == nil)
   }
 }
+
+/// Round 3: Board's own file is refused when untrusted even when the write
+/// would change nothing, and a refusal of it leaves both files as they were.
+struct BoardFileTrustTests {
+  let mac = "owner ecdsa-sha2-nistp256 AAAAmac attention\n"
+
+  private func untrusted(_ name: String, _ text: String) throws -> URL {
+    let file = try temporary(name, text)
+    try FileManager.default.setAttributes([.posixPermissions: 0o666], ofItemAtPath: file.path)
+    return file
+  }
+
+  @Test func set_own_refuses_an_untrusted_file_that_already_holds_the_line() throws {
+    let macKey = key().x963Representation
+    let line = AllowedSigners.macLine(x963: macKey, comment: "board")
+    let file = try untrusted("allowed_signers", line + "\n")
+    #expect(throws: AllowedSignersFile.Refusal.self) {
+      try AllowedSignersFile.setOwn(file, key: macKey, line: line)
+    }
+    #expect(try String(contentsOf: file, encoding: .utf8) == line + "\n")
+  }
+
+  @Test func pairing_again_refuses_an_untrusted_board_file_that_already_holds_the_line() throws {
+    let phone = device()
+    let before = mac + AllowedSigners.boardLine(phone, scope: .suggested)! + "\n"
+    let board = try untrusted("board", before)
+    let attention = try temporary("attention", mac)
+    #expect(throws: AllowedSignersFile.Refusal.self) {
+      try AllowedSignersFile.pair(phone, scope: .suggested, board: board, attention: attention)
+    }
+    #expect(try String(contentsOf: board, encoding: .utf8) == before)
+  }
+
+  @Test func a_refused_board_file_leaves_the_older_file_untouched_too() throws {
+    let phone = device()
+    let board = try untrusted("board", mac)
+    let older = mac + "owner C \(phone.label)\n"
+    let attention = try temporary("attention", older)
+    #expect(throws: AllowedSignersFile.Refusal.self) {
+      try AllowedSignersFile.pair(phone, scope: .suggested, board: board, attention: attention)
+    }
+    #expect(try String(contentsOf: board, encoding: .utf8) == mac)
+    #expect(try String(contentsOf: attention, encoding: .utf8) == older)
+  }
+}

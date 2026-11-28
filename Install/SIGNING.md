@@ -50,7 +50,9 @@ signs with the same key.
 
 Board will not trust a file that group or other users may write, or that
 neither you nor root owns, because another program could have added a line
-to it. The sheet then changes nothing. It names the file, its mode and its
+to it. Board refuses such a file even when it already holds this Mac's line,
+since Board would refuse every signature it lists. The sheet then changes
+nothing. It names the file, its mode and its
 owner, and asks you to read the file's lines first: each line should be a
 key you added. Delete any line you do not recognise, then run:
 

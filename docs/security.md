@@ -23,15 +23,15 @@
   line in Board's file with that label or the phone's key and deletes them
   from attention's, and removing the phone deletes them from both files;
   every other line stays.
-- The Mac writes the file after Touch ID, to add and to remove. It
-  follows a symlink and keeps the file's mode, writing a file beside it
-  with that mode and renaming it over the old one. It refuses what Board would not trust, a file that group
-  or others may write or that neither the user nor root owns, and a file it
-  cannot read, so a failed read never drops the Mac's line.
+- The Mac writes after Touch ID, following a symlink and keeping the
+  mode: it writes a file beside the old one and renames it over it. It
+  refuses a file it cannot read, and a Board file that group or others may
+  write or that neither the user nor root owns, even one already holding the
+  line. Attention's older file is refused only when it holds the phone's line.
 - A device id must be a UUID, so it cannot carry a newline or space into a
   line.
-- A phone's key is replaced when its blob does not load, for example after
-  a restore onto another phone. The blob is kept out of backups.
+- A phone's key is replaced when its blob does not load, such as after a
+  restore onto another phone. The blob is kept out of backups.
 
 - The Mac's own line admits approvals, the owner's own writes under
   `effects/` and orders. The install sheet adds it after Touch ID

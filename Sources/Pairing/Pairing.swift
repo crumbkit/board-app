@@ -245,6 +245,11 @@ public enum AllowedSignersFile {
   /// RemovalFailed naming each file that failed. An id that is not a UUID
   /// removes nothing and throws.
   public static func remove(device id: String, from files: [URL]) throws {
+    try remove(device: id, from: files, older: [])
+  }
+
+  /// `remove`, where a file in `older` is refused only when it would change.
+  private static func remove(device id: String, from files: [URL], older: [URL]) throws {
     guard UUID(uuidString: id)?.uuidString == id.uppercased() else {
       throw RemovalFailed(failures: files.map { ($0, CocoaError(.fileWriteInvalidFileName)) })
     }
@@ -259,7 +264,9 @@ public enum AllowedSignersFile {
     }
     for file in files where !failures.contains(where: { $0.file == file }) {
       do {
-        try rewrite(file) { PairedDevice.removing(id, keyedIn: texts, from: $0) }
+        try rewrite(file, refusingUnchanged: !older.contains(file)) {
+          PairedDevice.removing(id, keyedIn: texts, from: $0)
+        }
       } catch {
         failures.append((file, error))
       }
@@ -285,29 +292,57 @@ public enum AllowedSignersFile {
   /// Board still checks orders against the older file for one more release,
   /// so a line left there would keep a phone's old scope. A line there goes
   /// when it holds the device's label, or a key that a labelled line in
-  /// either file holds, or the device's key, whatever its comment. The older
-  /// file goes first, so when it is refused Board's file is unchanged too. A
-  /// missing older file stays missing, and one holding no line of the device
-  /// is not written, so it is not refused.
+  /// either file holds, or the device's key, whatever its comment.
+  ///
+  /// Board's file is checked first and refused when Board would not trust
+  /// it, even when it already holds the line. The older file is cleared
+  /// next, and refused only when it holds a line of the device, since Board
+  /// refuses an untrusted older file and its lines grant nothing. Either
+  /// refusal comes before any write, so both files stay as they were. A
+  /// missing older file stays missing.
   public static func pair(_ device: Device, scope: Scope, board: URL, attention: URL) throws {
+    try checkTrust(board)
     let keyed = [
       try read(board), try read(attention),
       "owner " + openSSHPublicKey(x963: device.x963, comment: device.label),
     ]
-    try rewrite(attention) { PairedDevice.removing(device.id, keyedIn: keyed, from: $0) }
+    try rewrite(attention, refusingUnchanged: false) {
+      PairedDevice.removing(device.id, keyedIn: keyed, from: $0)
+    }
     try update(board, device: device.id, line: AllowedSigners.boardLine(device, scope: scope))
   }
 
   /// Removes every line that names the device from Board's file and from
-  /// attention's older file, which Board still reads for orders.
+  /// attention's older file, which Board still reads for orders. Board's
+  /// file is refused whenever Board would not trust it; the older file only
+  /// when it holds a line of the device.
   public static func unpair(_ id: String, board: URL, attention: URL) throws {
-    try remove(device: id, from: [board, attention])
+    try remove(device: id, from: [board, attention], older: [attention])
+  }
+
+  /// Throws the refusal for `file` when it exists and Board would not trust
+  /// it. A missing file passes.
+  private static func checkTrust(_ file: URL) throws {
+    let target = file.resolvingSymlinksInPath()
+    guard FileManager.default.fileExists(atPath: target.path) else { return }
+    let attributes = try FileManager.default.attributesOfItem(atPath: target.path)
+    guard let mode = (attributes[.posixPermissions] as? NSNumber)?.intValue,
+      let owner = (attributes[.ownerAccountID] as? NSNumber)?.uint32Value
+    else { throw CocoaError(.fileReadUnknown, userInfo: [NSFilePathErrorKey: target.path]) }
+    if let refused = refusal(
+      path: target.path, mode: mode, ownerID: owner,
+      ownerName: attributes[.ownerAccountName] as? String, user: getuid())
+    {
+      throw refused
+    }
   }
 
   /// Writes this Mac's own `line` to `file`: it replaces every line that
   /// holds `key`, where the first of them stood, or ends the file, and keeps
   /// every other line byte for byte. It returns the other lines it kept. A
-  /// file Board would not trust is refused before anything is written.
+  /// file Board would not trust is refused before anything is written, also
+  /// when it already holds the line, since Board refuses every signature
+  /// such a file lists.
   @discardableResult
   public static func setOwn(_ file: URL, key x963: Data, line: String) throws -> MacLine.Kept {
     var kept = MacLine.Kept(phones: 0, others: 0)
@@ -323,10 +358,14 @@ public enum AllowedSignersFile {
   /// new text goes to a file beside it with that mode first, then replaces
   /// it in one rename, so no reader sees a partial file or a wider mode. A
   /// file that cannot be read is left as it was and the error is thrown, so
-  /// a failed read never drops the other lines. A file whose text the change
-  /// leaves as it is is not written, so it is not refused either; a file
-  /// Board would not trust is refused before any write.
-  private static func rewrite(_ file: URL, _ change: (String) -> String) throws {
+  /// a failed read never drops the other lines. A file Board would not trust
+  /// is refused before any write, even when the change would leave its text
+  /// as it is, unless `refusingUnchanged` is false: then a file the change
+  /// leaves alone is not written and not refused. Only attention's older
+  /// file is read that way.
+  private static func rewrite(
+    _ file: URL, refusingUnchanged: Bool = true, _ change: (String) -> String
+  ) throws {
     let manager = FileManager.default
     let target = file.resolvingSymlinksInPath()
     var existing = ""
@@ -349,6 +388,7 @@ public enum AllowedSignersFile {
       refused = refusal(
         path: target.path, mode: mode, ownerID: owner,
         ownerName: attributes[.ownerAccountName] as? String, user: getuid())
+      if refusingUnchanged, let refused { throw refused }
       existing = try String(contentsOf: target, encoding: .utf8)
     }
     let text = change(existing)
