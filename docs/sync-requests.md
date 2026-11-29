@@ -3,18 +3,28 @@
 Zone `Requests` carries pending effects and their threads to the phone, and
 answers and replies back.
 
-- The Mac app reads the committed files under `effects/pending/` in the
-  personal board every 10 seconds from launch until it quits, whether or
-  not its window is open. It shares each
+- Every 10 seconds from launch until it quits, whether or not its window is
+  open, the Mac app runs `git rev-parse HEAD` in the personal board. When
+  HEAD has changed since the last read that worked, it reads the committed
+  files under `effects/pending/` and their threads again. Otherwise it reuses
+  that read and runs no `board` process. Every commit moves HEAD, including
+  the Mac's own answers and replies. It shares to iCloud and collects answers
+  and replies on every pass. It shares each
   as a `Request` named by the effect id: the effect's bytes and the blob a
   put replaces, as assets, and the board's git remote, the commit time and
   the blob at the path now. It deletes requests no longer pending, and stamps `Shared`,
   named `mac`, with the time.
-- Each `Request` also holds the thread, as an asset: what
-  `board --personal call requests.thread --effect <id> --json` printed, with
-  every version of the request and the owner's replies. `threadBlob`, its git
-  blob id, tells the Mac when to save the record again. A Board without the
-  requests plugin shares no thread, and the phone shows the request alone.
+- Each `Request` also holds the thread, as an asset, with every version of
+  the request and the owner's replies. The Mac runs
+  `board --personal call requests.threads --json` once per read and splits it
+  with `ThreadReports.split` into one report per pending effect id, in the
+  envelope `requests.thread --effect <id> --json` prints. An effect the
+  report lacks, such as one committed after the call, gets its own
+  `requests.thread` call. When `requests.threads` fails, every effect does.
+  When Board refuses it as a call it lacks, the Mac skips it until
+  `~/.local/bin/board` changes. `threadBlob`, the asset's git blob id, tells
+  the Mac when to save the record again. A Board without the requests plugin
+  shares no thread, and the phone shows the request alone.
 - The phone shows a thread once, by its latest version, when that version is
   shared too. Only the latest version can be approved, and the phone signs it
   from the `Request`'s own effect bytes, never from the thread.

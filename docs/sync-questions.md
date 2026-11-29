@@ -3,9 +3,14 @@
 Zone `Requests` also carries agents' questions to the phone and the owner's
 answers back. An answer is not signed and needs no Face ID.
 
-- Every 10 seconds the Mac app runs `board --personal call plans.open
-  --limit 1000 --json` and shares each open question, mounted boards
-  included, as a `Question` named by the git blob id of its path.
+- Every 10 seconds the Mac app checks the personal board's HEAD with
+  `git rev-parse HEAD`. When HEAD has changed since the last listing that
+  worked, it runs `board --personal call plans.open --limit 1000 --json`
+  again; otherwise it reuses that listing. Either way it shares each open
+  question, mounted boards included, as a `Question` named by the git blob
+  id of its path. Board reads a mount at the commit its record pins, so a
+  mounted board's new question reaches `plans.open` only through the
+  `board mount update` commit that moves the pin, and that commit moves HEAD.
 - A `Question` holds the string fields `plans.open` prints: `path`,
   `question`, `asked`, `session`, `recommendation`, `blocks`, `why`, `note`,
   `mount` and `contextPath`. `options` is a JSON array of `id` and `text`.
@@ -14,7 +19,7 @@ answers back. An answer is not signed and needs no Face ID.
   board's remote.
 - The Mac saves a `Question` again only when a field changed, and deletes
   each one `plans.open` no longer lists. When `plans.open` fails, the shared
-  questions stay as they were.
+  questions stay as they were, and the next pass runs it again.
 - The phone checks each `Question` against its record's name, so a record
   cannot show one question and answer another.
 - The phone writes `QuestionAnswer`, named `qanswer-<question record name>`,
