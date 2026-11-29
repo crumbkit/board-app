@@ -33,6 +33,19 @@ enum PersonalBoard {
     return URL(fileURLWithPath: personal)
   }
 
+  /// The personal board's HEAD commit, read with git, so it runs no `board`
+  /// process. Every commit to the board moves it.
+  static func head() async throws -> String {
+    try await git(root(), ["rev-parse", "HEAD"]).trimmed
+  }
+
+  /// When Board's binary last changed, or nil when it cannot be read. A
+  /// symlink is followed, so an upgrade that moves the link counts.
+  static func boardModified() -> Date? {
+    try? board.resolvingSymlinksInPath().resourceValues(forKeys: [.contentModificationDateKey])
+      .contentModificationDate
+  }
+
   /// `owner/name` from the board's origin, or the directory's name.
   static func name(_ board: URL) async -> String {
     guard let url = try? await git(board, ["remote", "get-url", "origin"]).trimmed, !url.isEmpty

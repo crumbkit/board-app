@@ -1,0 +1,10 @@
+{
+  "$type": "board/effect/v1",
+  "asked": "2026-10-30T19:02:15.000000Z",
+  "board": "/Users/ana/Code/board",
+  "digest": "sha256:e6e94659e8ea1a55c59ea773d9b8fc78e943e9473c7073f4d65348e150c22a7f",
+  "op": "put",
+  "path": "/tasks/tag-the-release.md",
+  "plugin": "tasks",
+  "text": "---\n$type: \"tasks/task/v2\"\ntitle: \"Tag the release\"\nstatus: \"open\"\nreviewed: \"2026-10-29\"\n---\n\nTag the commit the release notes name.\n"
+}

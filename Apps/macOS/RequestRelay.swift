@@ -34,11 +34,27 @@ final class RequestRelay {
   @ObservationIgnored private var prepared = false
   /// The answers to questions Board recorded since the app launched.
   @ObservationIgnored private var recordedAnswers = RecordedAnswers()
+  /// The pending requests and their threads from the last read that worked,
+  /// reused while the personal board's HEAD stays the same.
+  @ObservationIgnored private var requestsGate = HeadGate<[String: SharedRequest]>()
+  /// The open questions from the last `plans.open` that worked, reused the
+  /// same way.
+  @ObservationIgnored private var questionsGate = HeadGate<[Question]>()
+  /// When Board's binary had changed last when it refused `requests.threads`
+  /// as a call it lacks. The relay skips that call until the binary changes.
+  @ObservationIgnored private var threadsLackedAt: Date?
+  /// What the last read of the pending requests could not read.
+  @ObservationIgnored private var readGaps: [String] = []
   private var board: URL { PersonalBoard.board }
 
-  /// Reads the board, then shares and answers, every 10 seconds until the
-  /// app quits. A build that may not use iCloud still reads the board, so the
-  /// window lists what waits, and says why it shares nothing.
+  /// Checks the board's HEAD, then shares and answers, every 10 seconds until
+  /// the app quits. It runs Board to read the board only when HEAD has
+  /// changed since the last read that worked. Every commit moves HEAD,
+  /// including the relay's own `board answer`, `board put` and
+  /// `plans.answer`, and the `board mount update` that brings a mounted
+  /// board's new questions in. A build that may not use iCloud still reads
+  /// the board, so the window lists what waits, and says why it shares
+  /// nothing.
   func run() async {
     while !Task.isCancelled {
       await step()
@@ -47,9 +63,24 @@ final class RequestRelay {
   }
 
   private func step() async {
+    let head: String
     let pending: [String: SharedRequest]
     do {
-      pending = try await pendingRequests()
+      head = try await PersonalBoard.head()
+      if requestsGate.needsRead(at: head) {
+        // A read that throws or has a gap keeps the gate as it was, so the
+        // next pass reads again. A gap's requests are still shown this pass,
+        // and gaps are logged when they change.
+        let read = try await pendingRequests()
+        requestsGate.finish(at: head, read.result)
+        if !read.gaps.isEmpty, read.gaps != readGaps {
+          log("Board read the personal board with gaps, so it reads again: \(read.gaps)")
+        }
+        readGaps = read.gaps
+        pending = read.items
+      } else {
+        pending = requestsGate.value ?? [:]
+      }
       boardProblem = nil
     } catch {
       let problem = "Board could not read the personal board: \(error.localizedDescription)"
@@ -80,8 +111,12 @@ final class RequestRelay {
       for reply in try await cloud.replies() where await put(reply) {
         try await cloud.finish(reply)
       }
-      // A failed listing leaves the shared questions as they were.
-      if let questions = await openQuestions() { try await cloud.share(questions) }
+      // A failed listing leaves the shared questions as they were, and the
+      // next pass lists them again.
+      if questionsGate.needsRead(at: head), let questions = await openQuestions() {
+        questionsGate.finish(at: head, .success(questions))
+      }
+      if let questions = questionsGate.value { try await cloud.share(questions) }
       for answer in try await cloud.questionAnswers() {
         // A copy of an answer Board already recorded is deleted unrecorded,
         // so Board does not refuse it as already answered.
@@ -127,26 +162,69 @@ final class RequestRelay {
   }
 
   /// The committed files under `effects/pending/`, by the id each hashes to.
-  /// A file whose name is not its effect's id is left out.
-  private func pendingRequests() async throws -> [String: SharedRequest] {
+  /// A file whose name is not its effect's id is left out. A file `git show`
+  /// could not read, and a request with no thread from either call, are gaps;
+  /// so a Board without the requests plugin reads on every pass, as before.
+  private func pendingRequests() async throws -> BoardRead<SharedRequest> {
     let root = try PersonalBoard.root()
     let names = try await PersonalBoard.git(
       root, ["ls-tree", "--name-only", "HEAD", "effects/pending/"])
-    var requests: [String: SharedRequest] = [:]
+    var read = BoardRead<SharedRequest>()
+    var effects: [(file: String, bytes: Data, effect: Effect)] = []
     for file in names.split(separator: "\n").map(String.init) where file.hasSuffix(".json") {
-      guard let bytes = try? await PersonalBoard.gitData(root, ["show", "HEAD:" + file]),
-        let effect = try? Effect(json: bytes), file == "effects/pending/\(effect.id).json"
+      guard let bytes = try? await PersonalBoard.gitData(root, ["show", "HEAD:" + file]) else {
+        read.miss(file)
+        continue
+      }
+      guard let effect = try? Effect(json: bytes), file == "effects/pending/\(effect.id).json"
       else { continue }
-      let seconds = try await PersonalBoard.git(root, ["log", "-1", "--format=%ct", "--", file])
-      let board = URL(fileURLWithPath: effect.board)
-      requests[effect.id] = SharedRequest(
-        effect: bytes, boardName: await PersonalBoard.name(board),
-        asked: Date(timeIntervalSince1970: TimeInterval(seconds.trimmed) ?? 0),
-        prior: await prior(effect, in: board), current: await current(effect, in: board),
-        currentContent: effect.content == nil ? await currentContent(effect, in: board) : nil,
-        thread: await thread(effect.id))
+      effects.append((file, bytes, effect))
     }
-    return requests
+    let reports = effects.isEmpty ? [:] : await threads()
+    for (file, bytes, effect) in effects {
+      let seconds = try await PersonalBoard.git(root, ["log", "-1", "--format=%ct", "--", file])
+      // The effect's own board. When it is not the personal board, its
+      // commits do not move the personal board's HEAD, so the name, the old
+      // version and the file at the path now, read below, can go stale until
+      // the personal board next commits.
+      let board = URL(fileURLWithPath: effect.board)
+      var thread = reports[effect.id]
+      if thread == nil { thread = await self.thread(effect.id) }
+      if thread == nil { read.miss("the thread of \(effect.id)") }
+      read.add(
+        effect.id,
+        SharedRequest(
+          effect: bytes, boardName: await PersonalBoard.name(board),
+          asked: Date(timeIntervalSince1970: TimeInterval(seconds.trimmed) ?? 0),
+          prior: await prior(effect, in: board), current: await current(effect, in: board),
+          currentContent: effect.content == nil ? await currentContent(effect, in: board) : nil,
+          thread: thread))
+    }
+    return read
+  }
+
+  /// Every pending request's thread report from one `requests.threads` call,
+  /// by effect id, or an empty map when Board could not give them. The relay
+  /// then asks `requests.thread` for each request instead, as it does for an
+  /// effect committed after this call read the board. A Board that refuses
+  /// the call as one it lacks is not asked again until its binary changes.
+  private func threads() async -> [String: Data] {
+    let modified = PersonalBoard.boardModified()
+    if let lacked = threadsLackedAt, lacked == modified { return [:] }
+    threadsLackedAt = nil
+    do {
+      let report = try await PersonalBoard.run(
+        board.path, ["--personal", "call", "requests.threads", "--json"])
+      return try ThreadReports.split(report)
+    } catch let failure as RunFailure where ThreadReports.lacksCall(failure.stdout) {
+      log("This Board has no requests.threads, so the relay reads each thread on its own")
+      // A binary whose time cannot be read is asked again on the next read.
+      threadsLackedAt = modified
+      return [:]
+    } catch {
+      log("requests.threads failed, so the relay reads each thread on its own: \(error)")
+      return [:]
+    }
   }
 
   private func prior(_ effect: Effect, in board: URL) async -> Data? {
