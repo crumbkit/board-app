@@ -43,6 +43,8 @@ final class RequestRelay {
   /// When Board's binary had changed last when it refused `requests.threads`
   /// as a call it lacks. The relay skips that call until the binary changes.
   @ObservationIgnored private var threadsLackedAt: Date?
+  /// What the last read of the pending requests could not read.
+  @ObservationIgnored private var readGaps: [String] = []
   private var board: URL { PersonalBoard.board }
 
   /// Checks the board's HEAD, then shares and answers, every 10 seconds until
@@ -66,10 +68,16 @@ final class RequestRelay {
     do {
       head = try await PersonalBoard.head()
       if requestsGate.needsRead(at: head) {
-        let read: Result<[String: SharedRequest], any Error>
-        do { read = .success(try await pendingRequests()) } catch { read = .failure(error) }
-        requestsGate.finish(at: head, read)
-        pending = try read.get()
+        // A read that throws or has a gap keeps the gate as it was, so the
+        // next pass reads again. A gap's requests are still shown this pass,
+        // and gaps are logged when they change.
+        let read = try await pendingRequests()
+        requestsGate.finish(at: head, read.result)
+        if !read.gaps.isEmpty, read.gaps != readGaps {
+          log("Board read the personal board with gaps, so it reads again: \(read.gaps)")
+        }
+        readGaps = read.gaps
+        pending = read.items
       } else {
         pending = requestsGate.value ?? [:]
       }
@@ -154,33 +162,45 @@ final class RequestRelay {
   }
 
   /// The committed files under `effects/pending/`, by the id each hashes to.
-  /// A file whose name is not its effect's id is left out.
-  private func pendingRequests() async throws -> [String: SharedRequest] {
+  /// A file whose name is not its effect's id is left out. A file `git show`
+  /// could not read, and a request with no thread from either call, are gaps;
+  /// so a Board without the requests plugin reads on every pass, as before.
+  private func pendingRequests() async throws -> BoardRead<SharedRequest> {
     let root = try PersonalBoard.root()
     let names = try await PersonalBoard.git(
       root, ["ls-tree", "--name-only", "HEAD", "effects/pending/"])
+    var read = BoardRead<SharedRequest>()
     var effects: [(file: String, bytes: Data, effect: Effect)] = []
     for file in names.split(separator: "\n").map(String.init) where file.hasSuffix(".json") {
-      guard let bytes = try? await PersonalBoard.gitData(root, ["show", "HEAD:" + file]),
-        let effect = try? Effect(json: bytes), file == "effects/pending/\(effect.id).json"
+      guard let bytes = try? await PersonalBoard.gitData(root, ["show", "HEAD:" + file]) else {
+        read.miss(file)
+        continue
+      }
+      guard let effect = try? Effect(json: bytes), file == "effects/pending/\(effect.id).json"
       else { continue }
       effects.append((file, bytes, effect))
     }
     let reports = effects.isEmpty ? [:] : await threads()
-    var requests: [String: SharedRequest] = [:]
     for (file, bytes, effect) in effects {
       let seconds = try await PersonalBoard.git(root, ["log", "-1", "--format=%ct", "--", file])
+      // The effect's own board. When it is not the personal board, its
+      // commits do not move the personal board's HEAD, so the name, the old
+      // version and the file at the path now, read below, can go stale until
+      // the personal board next commits.
       let board = URL(fileURLWithPath: effect.board)
       var thread = reports[effect.id]
       if thread == nil { thread = await self.thread(effect.id) }
-      requests[effect.id] = SharedRequest(
-        effect: bytes, boardName: await PersonalBoard.name(board),
-        asked: Date(timeIntervalSince1970: TimeInterval(seconds.trimmed) ?? 0),
-        prior: await prior(effect, in: board), current: await current(effect, in: board),
-        currentContent: effect.content == nil ? await currentContent(effect, in: board) : nil,
-        thread: thread)
+      if thread == nil { read.miss("the thread of \(effect.id)") }
+      read.add(
+        effect.id,
+        SharedRequest(
+          effect: bytes, boardName: await PersonalBoard.name(board),
+          asked: Date(timeIntervalSince1970: TimeInterval(seconds.trimmed) ?? 0),
+          prior: await prior(effect, in: board), current: await current(effect, in: board),
+          currentContent: effect.content == nil ? await currentContent(effect, in: board) : nil,
+          thread: thread))
     }
-    return requests
+    return read
   }
 
   /// Every pending request's thread report from one `requests.threads` call,

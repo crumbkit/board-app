@@ -8,7 +8,17 @@ answers and replies back.
   HEAD has changed since the last read that worked, it reads the committed
   files under `effects/pending/` and their threads again. Otherwise it reuses
   that read and runs no `board` process. Every commit moves HEAD, including
-  the Mac's own answers and replies. It shares to iCloud and collects answers
+  the Mac's own answers and replies, because Board commits each write. HEAD
+  covers only what is committed: Board reads the board's working tree, so a
+  file written there without a commit, such as a reply put in by hand,
+  reaches the phone only with the next commit. A read that misses an effect
+  whose `git show` failed, or a thread that neither Board call gave, does
+  not count as a read that worked, so the next pass reads again; a Board
+  without the requests plugin therefore reads on every pass. The effect's
+  own board, when it is not the personal board, does not move the personal
+  board's HEAD, so its name, the old version and the blob at the path now
+  can go stale until the personal board next commits. Today every effect
+  targets the personal board. The Mac shares to iCloud and collects answers
   and replies on every pass. It shares each
   as a `Request` named by the effect id: the effect's bytes and the blob a
   put replaces, as assets, and the board's git remote, the commit time and

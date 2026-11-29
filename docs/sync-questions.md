@@ -11,6 +11,10 @@ answers back. An answer is not signed and needs no Face ID.
   id of its path. Board reads a mount at the commit its record pins, so a
   mounted board's new question reaches `plans.open` only through the
   `board mount update` commit that moves the pin, and that commit moves HEAD.
+  `plans.open` reads the personal board's working tree, while HEAD covers
+  only what is committed. A question Board writes is committed, so it moves
+  HEAD; a question file written in the board without a commit reaches the
+  phone only with the next commit.
 - A `Question` holds the string fields `plans.open` prints: `path`,
   `question`, `asked`, `session`, `recommendation`, `blocks`, `why`, `note`,
   `mount` and `contextPath`. `options` is a JSON array of `id` and `text`.
