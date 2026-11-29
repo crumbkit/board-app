@@ -309,8 +309,8 @@ struct PhonePage: View {
   /// Each file the phone has a line in, and the namespaces the line admits.
   private var lines: [String] {
     [
-      (SignersFiles.board, phone.device.boardLine),
-      (SignersFiles.attention, phone.device.attentionLine),
+      (SignersFiles.board, phone.device.line),
+      (SignersFiles.attention, phone.device.legacyLine),
     ]
     .compactMap { file, line in
       line.map {
