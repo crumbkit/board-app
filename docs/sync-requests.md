@@ -42,9 +42,10 @@ answers and replies back.
   phone reads it as a round (`Round`) when its record is exactly
   `{"round": [...]}` with at least one item and a string `line` in each, and
   shows each line whole on its own screen (`RoundView`), escaped as the
-  signed statement shows it. An action that shows a record or text opens on
-  the same screen, with its content and Approve in place of the lines and
-  Sign. A round whose
+  signed statement shows it. A plan approval (`changes.approve`) opens on the
+  same screen, with its record and Approve in place of the lines and Sign.
+  Any other action that shows a record or text keeps its thread and shows
+  the content there. A round whose
   record is not such a list shows that Board.app cannot read its lines, and
   Sign stays off. Signing a round sends the same `Answer` as any approval.
 - The phone shows a request only when its effect hashes to the record's

@@ -5,6 +5,7 @@
 // Refuse and Approve. Beside the request list on the open Duo in landscape, a
 // side strip holds Back, Approve, Raw and Refuse instead.
 import Requests
+import SSHSig
 import SwiftUI
 
 struct RequestView: View {
@@ -196,7 +197,8 @@ struct ThreadHeader: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 2) {
       Text(
-        ([request.plugin, request.boardName] + (versions > 1 ? ["\(versions) versions"] : []))
+        ([request.plugin, shown(request.boardName)]
+          + (versions > 1 ? ["\(versions) versions"] : []))
           .joined(separator: " · ").uppercased()
       )
       .font(.footnote.weight(.semibold))

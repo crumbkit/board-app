@@ -36,6 +36,19 @@ public struct Round: Equatable, Sendable {
       public let value: String
     }
 
+    /// The rows Details shows, each value ready to draw: the board, the
+    /// record's path, its digest and the question's digest, escaped by
+    /// `shown`, then every other field as `Round.displayed` gives it, which
+    /// is already escaped and keeps a long value's line breaks. A named field
+    /// the item lacks has no row.
+    public var details: [Field] {
+      let named: [(String, String?)] = [
+        ("Board", board), ("Path", path), ("Digest", digest), ("Question digest", question),
+      ]
+      return named.compactMap { name, value in value.map { Field(key: name, value: shown($0)) } }
+        + others
+    }
+
     /// One run of the line: a label such as `words:` or the text after it.
     public struct Part: Equatable, Sendable {
       public let text: String

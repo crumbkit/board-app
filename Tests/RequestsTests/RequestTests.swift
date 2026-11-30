@@ -215,13 +215,35 @@ final class RequestTests: XCTestCase {
 
   /// A round and an action that shows content open on the sign screen,
   /// which has no thread and no reply field; anything else opens its thread.
-  func testARoundOrAnActionShowingContentOpensAloneAndOthersOpenTheirThread() throws {
+  /// A round, readable or not, and a plan approval open on the sign screen;
+  /// every other request, including other actions that show content, opens
+  /// its thread.
+  func testARoundOrAPlanApprovalOpensAloneAndOthersOpenTheirThread() throws {
     XCTAssertTrue(try Self.request(Self.round(Self.answer)).opensAlone)
     XCTAssertTrue(try Self.request(Self.round(#"{"type": "x"}"#)).opensAlone, "unreadable round")
-    XCTAssertTrue(try Self.action(#""record": {"a": "b"}"#).opensAlone)
-    XCTAssertTrue(try Self.action(#""text": "t""#).opensAlone)
+    XCTAssertTrue(
+      try Self.request(
+        #""plugin": "changes", "op": "changes.approve", "path": "/c/a", "record": {"a": "b"}"#
+      ).opensAlone)
+    XCTAssertFalse(try Self.action(#""record": {"a": "b"}"#).opensAlone, "another record action")
+    XCTAssertFalse(try Self.action(#""text": "t""#).opensAlone, "a text action")
     XCTAssertFalse(try Self.request(Self.review).opensAlone, "a plain action")
     XCTAssertFalse(try Self.request(Self.task).opensAlone, "a put")
+  }
+
+  /// The screen draws nothing from the effect raw: a format character in
+  /// the op, the plugin or the path shows escaped, as the statement shows it.
+  func testWordsMadeFromTheEffectShowFormatCharactersEscaped() throws {
+    let odd = try Self.request(
+      #""plugin": "re\u202eview", "op": "review.po\u200bst", "path": "/reviews/fix\u202e/report""#)
+    XCTAssertEqual(odd.plugin, #"re\u{202e}view"#)
+    XCTAssertEqual(odd.heading, #"Po\u{200b}st a Re\u{202e}view"#)
+    XCTAssertEqual(odd.sentence, #"re\u{202e}view asks to po\u{200b}st it"#)
+    XCTAssertEqual(odd.name, #"fix\u{202e} report"#)
+    XCTAssertEqual(odd.target, "report")
+    let plain = try Self.request(Self.review)
+    XCTAssertEqual(plain.heading, "Post a Review", "the plain twin is unchanged")
+    XCTAssertEqual(plain.name, "fix-sync report")
   }
 
   func testAPlainActionWithNoContentKeepsSayingItNamesTheTarget() throws {

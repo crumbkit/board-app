@@ -118,6 +118,27 @@ final class RoundTests: XCTestCase {
     XCTAssertEqual(plain.others, [], "the twin with only the six fields lists nothing more")
   }
 
+  /// Details draws each row's value as it is: the six named fields escaped
+  /// once, and every other field as `Round.displayed` gives it, already
+  /// escaped, so a value that spans lines keeps its line breaks.
+  func testDetailsRowsKeepAMultiLineValuesLineBreaks() throws {
+    let url = try XCTUnwrap(
+      Bundle.module.url(
+        forResource: "round.effect.json", withExtension: nil, subdirectory: "Fixtures/round"))
+    let fixture = try XCTUnwrap(Round(try Effect(json: Data(contentsOf: url))))
+    let rows = fixture.items[1].details
+    XCTAssertEqual(rows.map(\.key), ["Board", "Path", "Digest", "bound"])
+    let bound = try XCTUnwrap(rows.last?.value)
+    XCTAssertTrue(bound.contains("\n"), "real line breaks")
+    XCTAssertFalse(bound.contains(#"\n"#), "no literal backslash-n")
+    XCTAssertTrue(bound.hasPrefix("[\n  {"))
+    let odd = try XCTUnwrap(
+      try round(#"{"round": [{"path": "/p\u202e", "line": "a"}]}"#)?.items.first)
+    XCTAssertEqual(odd.details.map(\.value), [#"/p\u{202e}"#], "a named field escaped once")
+    XCTAssertEqual(
+      fixture.items[0].details.map(\.key), ["Board", "Path", "Digest", "Question digest", "chosen"])
+  }
+
   func testTheIntroductionSaysWhoseRecordsTheyAre() throws {
     let answer = #"{"type": "plans/answer/v1", "line": "a"}"#
     let decision = #"{"type": "plans/decision/v1", "line": "d"}"#

@@ -31,7 +31,10 @@ public struct Request: Identifiable, Sendable {
   }
 
   public var id: String { effect.id }
-  public var plugin: String { effect.plugin }
+  /// The plugin's name as the screens show it, escaped by `shown` as the
+  /// statement shows it. Every word the screens take from the effect is
+  /// escaped the same way, so nothing from the effect is drawn raw.
+  public var plugin: String { shown(effect.plugin) }
 
   /// What the plugin asks to do.
   public enum Kind: Equatable, Sendable {
@@ -48,7 +51,7 @@ public struct Request: Identifiable, Sendable {
     switch effect.op {
     case "put": effect.prior == nil ? .add : .change
     case "rm": .remove
-    default: .action(String(effect.op.split(separator: ".", maxSplits: 1).last ?? ""))
+    default: .action(shown(String(effect.op.split(separator: ".", maxSplits: 1).last ?? "")))
     }
   }
 
@@ -57,7 +60,7 @@ public struct Request: Identifiable, Sendable {
   public var noun: String {
     let type = record?["$type"]?.string ?? frontMatter["$type"]
     let parts = type?.split(separator: "/") ?? []
-    return parts.count == 3 ? String(parts[1]) : "file"
+    return parts.count == 3 ? shown(String(parts[1])) : "file"
   }
 
   /// The thing's name: its title, or else its file name in words. A round
@@ -66,7 +69,7 @@ public struct Request: Identifiable, Sendable {
   /// path, such as `fix-sync report`.
   public var name: String {
     if isRound { return "Sign " + (round?.counted ?? "a round") }
-    let segments = effect.path.split(separator: "/").map(String.init)
+    let segments = effect.path.split(separator: "/").map { shown(String($0)) }
     if case .action = kind {
       return shownTitle ?? segments.suffix(2).joined(separator: " ")
     }
@@ -153,11 +156,11 @@ public struct Request: Identifiable, Sendable {
   }
 
   /// Whether the request opens on the sign screen, which has no thread and
-  /// no reply field: a round, or an action that shows a record or text.
+  /// no reply field: a round, readable or not, or a plan approval
+  /// (`changes.approve`), as the signed-off mockup draws them. Every other
+  /// request, other actions that show content included, opens its thread.
   public var opensAlone: Bool {
-    if isRound { return true }
-    if case .action = kind { return showsContent }
-    return false
+    isRound || (effect.plugin == "changes" && effect.op == "changes.approve")
   }
 
   /// Whether an action shows a record or text, which its effect id covers.
@@ -218,7 +221,9 @@ public struct Request: Identifiable, Sendable {
   }
 
   /// The last segment of the path, which a plain action acts on: `report`.
-  public var target: String { effect.path.split(separator: "/").last.map(String.init) ?? "" }
+  public var target: String {
+    effect.path.split(separator: "/").last.map { shown(String($0)) } ?? ""
+  }
 
   /// What approving allows, in one sentence the screen prints in bold.
   public var allows: String {

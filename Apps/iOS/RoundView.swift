@@ -42,9 +42,11 @@ struct RoundView: View {
           strip(canSign: canSign)
         }
         .background(Palette.ground)
+        .background { if back == nil { SwipeBack() } }
         .toolbar(.hidden, for: .navigationBar)
       } else if sizeClass == .regular && halfOpen {
         tabletop(geometry, canSign: canSign)
+          .background(SwipeBack())
           .toolbar(.hidden, for: .navigationBar)
       } else {
         lines(notes: true)
@@ -53,7 +55,10 @@ struct RoundView: View {
           .navigationBarTitleDisplayMode(.inline)
           // The mockup's "‹ Inbox" and "✍︎ Raw". A toolbar shows a Label's
           // icon alone, so each button draws its symbol and word itself.
+          // Hiding the system back button turns off the edge swipe, which
+          // SwipeBack turns on again.
           .navigationBarBackButtonHidden(true)
+          .background(SwipeBack())
           .toolbar {
             ToolbarItem(placement: .topBarLeading) {
               Button(action: { dismiss() }) { titled("Inbox", "chevron.left") }
@@ -258,11 +263,7 @@ struct ItemCard: View {
       .buttonStyle(.plain)
       if details {
         VStack(alignment: .leading, spacing: 6) {
-          detail("Board", item.board)
-          detail("Path", item.path)
-          detail("Digest", item.digest)
-          detail("Question digest", item.question)
-          ForEach(Array(item.others.enumerated()), id: \.offset) { _, field in
+          ForEach(Array(item.details.enumerated()), id: \.offset) { _, field in
             detail(field.key, field.value)
           }
         }
@@ -282,13 +283,49 @@ struct ItemCard: View {
     }
   }
 
-  @ViewBuilder private func detail(_ name: String, _ value: String?) -> some View {
-    if let value {
-      VStack(alignment: .leading, spacing: 1) {
-        Text(name).font(.caption).foregroundStyle(Palette.secondary)
-        // Escaped as the statement shows it, so no value hides or reorders text.
-        Text(shown(value)).font(.footnote.monospaced()).textSelection(.enabled)
-      }
+  /// One row of Details. `Round.Item.details` has already escaped the value
+  /// as the statement shows it, so it is drawn as it is.
+  private func detail(_ name: String, _ value: String) -> some View {
+    VStack(alignment: .leading, spacing: 1) {
+      Text(name).font(.caption).foregroundStyle(Palette.secondary)
+      Text(value).font(.footnote.monospaced()).textSelection(.enabled)
+    }
+  }
+}
+
+/// Keeps the edge swipe that pops this screen, which SwiftUI turns off
+/// when a screen hides its back button or its navigation bar. It takes the
+/// navigation controller's pop gesture while the screen is on top, lets it
+/// begin only when there is a screen to go back to, and hands it back to
+/// its earlier delegate when the screen goes. It relies on UIKit's
+/// `interactivePopGestureRecognizer`; a SwiftUI way to keep the swipe with a
+/// custom back button would replace it.
+struct SwipeBack: UIViewControllerRepresentable {
+  func makeUIViewController(context: Context) -> Controller { Controller() }
+  func updateUIViewController(_ controller: Controller, context: Context) {}
+
+  final class Controller: UIViewController, UIGestureRecognizerDelegate {
+    private weak var earlier: (any UIGestureRecognizerDelegate)?
+    private weak var gesture: UIGestureRecognizer?
+
+    override func viewDidAppear(_ animated: Bool) {
+      super.viewDidAppear(animated)
+      guard let pop = navigationController?.interactivePopGestureRecognizer, gesture == nil
+      else { return }
+      earlier = pop.delegate
+      gesture = pop
+      pop.delegate = self
+      pop.isEnabled = true
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+      super.viewWillDisappear(animated)
+      gesture?.delegate = earlier
+      gesture = nil
+    }
+
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+      (navigationController?.viewControllers.count ?? 0) > 1
     }
   }
 }
