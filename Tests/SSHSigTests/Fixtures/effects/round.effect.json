@@ -3,8 +3,8 @@
   "board": "/Users/ana/Code/board",
   "plugin": "changes",
   "op": "changes.round",
-  "path": "/rounds/20cea6a51d96ce49",
-  "digest": "sha256:20cea6a51d96ce4971f7713b7dd4fb58bd4af630bc95ad32f44c743ed0a69634",
+  "path": "/rounds/e55e942fec325840",
+  "digest": "sha256:e55e942fec32584092d02c58216099e31c3c86e4a01b6f661f5d6569404ce8ef",
   "record": {
     "round": [
       {
@@ -14,6 +14,7 @@
         "line": "chose [a]: Keep the current rule, biometryCurrentSet. / words: Keep current rule / blocks: /tasks/signer-states-its-key-rule.md / by: person ana / asked: Which rule should decide when your signing key may be used?",
         "path": "/projects/app/answers/20261125T0043Z-c0bf",
         "question": "sha256:7a9c1e3f5b7d9f1b3d5f7a9c1e3f5b7d9f1b3d5f7a9c1e3f5b7d9f1b3d5f7a9c",
+        "question_path": "/projects/app/questions/20261125T0040Z-7a9c",
         "type": "plans/answer/v1"
       },
       {

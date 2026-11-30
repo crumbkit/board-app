@@ -1,7 +1,7 @@
 // A round: the answers and decisions an agent asks the owner to sign at once.
 // It follows the signed-off round design: each line shows whole, escaped
-// exactly as the statement shows it, and the board, path, digest, question
-// and any other field behind Details. Only the label that starts a line is
+// exactly as the statement shows it, and the board, path, digest, question's
+// path and any other field behind Details. Only the label that starts a line is
 // bold, because the phone cannot tell a later label Board wrote from one an
 // agent typed in its text. There is no reply field, because a round has no
 // thread. On a normal iPhone and the open Duo in portrait, Refuse and Sign sit
@@ -238,7 +238,7 @@ struct RoundView: View {
 }
 
 /// One item: its kind and place, its line with the labels in bold, and the
-/// board, path, digest and question behind Details.
+/// board, path, digest, question's path and other fields behind Details.
 struct ItemCard: View {
   let item: Round.Item
   @State private var details = false

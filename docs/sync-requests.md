@@ -42,7 +42,12 @@ answers and replies back.
   phone reads it as a round (`Round`) when its record is exactly
   `{"round": [...]}` with at least one item and a string `line` in each, and
   shows each line whole on its own screen (`RoundView`), escaped as the
-  signed statement shows it. A plan approval (`changes.approve`) opens on the
+  signed statement shows it. Each card's Details lists the item's other
+  signed fields: the board, the record's path, its digest, and for an answer
+  the question's path as "Question", read from `question_path`
+  (`Round.Item.questionPath`), with the question's digest after the other
+  fields under its key `question`. A round Board wrote before it named the
+  path shows "Question digest" in its place. A plan approval (`changes.approve`) opens on the
   same screen, with its record and Approve in place of the lines and Sign.
   Any other action that shows a record or text keeps its thread and shows
   the content there. A round whose

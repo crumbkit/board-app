@@ -8,7 +8,8 @@ the blob the effect's `prior` names. Regenerate a statement only from Board's
 code, never from this repository's.
 
 `round.*` is a `changes.round` effect of one answer and one decision, at
-crumbkit/board 6827bb87, the commit that added rounds. The same program
+crumbkit/board da7b0be9, the commit whose answer items name their question's
+path as `question_path`; rounds were added at 6827bb87. The same program
 printed both files: given the shown record `{"round": [...]}`, it wrote the
 effect that `Effect::new(...).showing(record)` builds at
 `/rounds/<first 16 hex of the record's digest>`, then read that effect back

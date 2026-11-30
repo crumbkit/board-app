@@ -136,7 +136,59 @@ final class RoundTests: XCTestCase {
       try round(#"{"round": [{"path": "/p\u202e", "line": "a"}]}"#)?.items.first)
     XCTAssertEqual(odd.details.map(\.value), [#"/p\u{202e}"#], "a named field escaped once")
     XCTAssertEqual(
-      fixture.items[0].details.map(\.key), ["Board", "Path", "Digest", "Question digest", "chosen"])
+      fixture.items[0].details.map(\.key),
+      ["Board", "Path", "Digest", "Question", "chosen", "question"])
+  }
+
+  /// Board writes an answer's question path as `question_path`, so the phone
+  /// reads it by name and no longer lists it among the other fields.
+  func testAnAnswerItemWithAStringQuestionPathReadsItAsQuestionPath() throws {
+    let url = try XCTUnwrap(
+      Bundle.module.url(
+        forResource: "round.effect.json", withExtension: nil, subdirectory: "Fixtures/round"))
+    let fixture = try XCTUnwrap(Round(try Effect(json: Data(contentsOf: url))))
+    XCTAssertEqual(fixture.items[0].questionPath, "/projects/app/questions/20261125T0040Z-7a9c")
+    XCTAssertEqual(fixture.items[0].others.map(\.key), ["chosen"])
+    XCTAssertNil(fixture.items[1].questionPath, "the twin: a decision names no question")
+    let item = try XCTUnwrap(
+      try round(
+        #"{"round": [{"type": "plans/answer/v1", "question_path": "/q", "line": "a"}]}"#)?.items
+        .first)
+    XCTAssertEqual(item.questionPath, "/q")
+    XCTAssertEqual(item.others, [])
+  }
+
+  /// A round Board wrote before it named the question's path has no
+  /// `question_path`, and one that is not a string is listed with the other
+  /// fields as its JSON, as any named field that is not a string is.
+  func testAnItemWithoutAStringQuestionPathHasNoneAndListsANonStringOne() throws {
+    let plain = try XCTUnwrap(
+      try round(#"{"round": [{"type": "plans/answer/v1", "line": "a"}]}"#)?.items.first)
+    XCTAssertNil(plain.questionPath)
+    XCTAssertEqual(plain.others, [])
+    let odd = try XCTUnwrap(
+      try round(#"{"round": [{"question_path": 7, "line": "a"}]}"#)?.items.first)
+    XCTAssertNil(odd.questionPath)
+    XCTAssertEqual(odd.others.map(\.key), ["question_path"])
+    XCTAssertEqual(odd.others.map(\.value), ["7"])
+  }
+
+  /// Details shows the question's path as "Question" where the digest's row
+  /// was, and keeps the signed digest after the other fields under its key.
+  /// A round with no path shows "Question digest" as before.
+  func testDetailsShowTheQuestionsPathAndKeepItsDigestLast() throws {
+    let digest = "sha256:" + String(repeating: "e", count: 64)
+    let named = try XCTUnwrap(
+      try round(
+        #"{"round": [{"question": "\#(digest)", "question_path": "/q\u202e", "chosen": "c", "line": "a"}]}"#
+      )?.items.first)
+    XCTAssertEqual(named.details.map(\.key), ["Question", "chosen", "question"])
+    XCTAssertEqual(named.details.map(\.value), [#"/q\u{202e}"#, "c", digest])
+    let unnamed = try XCTUnwrap(
+      try round(#"{"round": [{"question": "\#(digest)", "chosen": "c", "line": "a"}]}"#)?.items
+        .first)
+    XCTAssertEqual(unnamed.details.map(\.key), ["Question digest", "chosen"])
+    XCTAssertEqual(unnamed.details.first?.value, digest)
   }
 
   func testTheIntroductionSaysWhoseRecordsTheyAre() throws {
