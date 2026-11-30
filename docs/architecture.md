@@ -11,7 +11,8 @@
   allowed signers files. Pure logic, shared by both apps, tested with
   `ssh-keygen`.
 - `Requests`: how the phone words a pending effect, reads a round of
-  answers and decisions and marks each line's labels, orders the inbox,
+  answers and decisions with each answer's question path and marks each
+  line's labels, orders the inbox,
   counts each board, diffs a put line by line or field by field, reads a
   request's thread of versions and replies, encodes a reply, and reads the
   answers Board recorded, and reads and answers agents' questions

@@ -18,6 +18,10 @@ public struct Round: Equatable, Sendable {
     public let digest: String?
     /// For an answer, the SHA-256 of the question it names.
     public let question: String?
+    /// For an answer, the path of the question it names, in the board that
+    /// holds the answer. A round Board wrote before it named the path has
+    /// none.
+    public let questionPath: String?
     /// What the owner reads, such as `chose [a]: Yes / words: ... / by: ...`.
     public let line: String
     /// The card's label, such as "Answer 1 of 2".
@@ -25,7 +29,7 @@ public struct Round: Equatable, Sendable {
 
     /// Every other field of the item, such as `chosen` on an answer or
     /// `bound` on a decision, in the record's order. They are signed with the
-    /// rest, so Details lists them. A field of the six above that is not a
+    /// rest, so Details lists them. A field of the seven above that is not a
     /// string is listed here too, so nothing in the item goes unshown.
     public let others: [Field]
 
@@ -37,16 +41,24 @@ public struct Round: Equatable, Sendable {
     }
 
     /// The rows Details shows, each value ready to draw: the board, the
-    /// record's path, its digest and the question's digest, escaped by
-    /// `shown`, then every other field as `Round.displayed` gives it, which
-    /// is already escaped and keeps a long value's line breaks. A named field
-    /// the item lacks has no row.
+    /// record's path, its digest and the question, escaped by `shown`, then
+    /// every other field as `Round.displayed` gives it, which is already
+    /// escaped and keeps a long value's line breaks. The question's row is
+    /// "Question" with its path when the item names one; the digest is
+    /// signed too, so it then follows the other fields under its key,
+    /// `question`. An item with no path shows "Question digest" instead. A
+    /// named field the item lacks has no row.
     public var details: [Field] {
+      let digestLast = questionPath != nil
       let named: [(String, String?)] = [
-        ("Board", board), ("Path", path), ("Digest", digest), ("Question digest", question),
+        ("Board", board), ("Path", path), ("Digest", digest),
+        digestLast ? ("Question", questionPath) : ("Question digest", question),
       ]
-      return named.compactMap { name, value in value.map { Field(key: name, value: shown($0)) } }
-        + others
+      let last: [(String, String?)] = digestLast ? [("question", question)] : []
+      func rows(_ fields: [(String, String?)]) -> [Field] {
+        fields.compactMap { name, value in value.map { Field(key: name, value: shown($0)) } }
+      }
+      return rows(named) + others + rows(last)
     }
 
     /// One run of the line: a label such as `words:` or the text after it.
@@ -116,13 +128,14 @@ public struct Round: Equatable, Sendable {
     for (index, value) in values.enumerated() {
       guard case .object(let fields) = value, let line = value["line"]?.string else { return nil }
       let type = value["type"]?.string
-      let named = ["type", "board", "path", "digest", "question", "line"]
+      let named = ["type", "board", "path", "digest", "question", "question_path", "line"]
       let others = fields.filter { !(named.contains($0.key) && $0.value.string != nil) }
         .map { Item.Field(key: shown($0.key), value: Self.displayed($0.value)) }
       items.append(
         Item(
           type: type, board: value["board"]?.string, path: value["path"]?.string,
-          digest: value["digest"]?.string, question: value["question"]?.string, line: line,
+          digest: value["digest"]?.string, question: value["question"]?.string,
+          questionPath: value["question_path"]?.string, line: line,
           kind: "\(Self.noun(type).capitalizedFirst) \(index + 1) of \(values.count)",
           others: others))
     }

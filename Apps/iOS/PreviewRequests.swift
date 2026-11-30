@@ -161,17 +161,21 @@ enum PreviewRequests {
       ], prior: nil, current: "4e5b030", minutesAgo: 1)
   }
 
-  /// A round of two answers, worded as `changes round` words each line.
+  /// A round of two answers, worded as `changes round` words each line, each
+  /// naming its question's path as Board writes it.
   static var round: Request {
     let line1 =
       "chose [a]: Keep the current rule, biometryCurrentSet. Only Touch ID (Face ID on the phone) unlocks the key, the passcode is never accepted, and adding or removing a fingerprint makes the key unusable, so you then create a new key and add its line to the allowed signers files. / words: Keep current rule / blocks: /tasks/signer-states-which-secure-enclave-access-rule-its-key-uses.md / by: person ana / asked: Which rule should decide when your signing key may be used? The key lives in the Mac's (and the phone's) Secure Enclave and signs your orders and plan approvals. T…"
     let line2 =
       "chose [measure-after-release]: Land #7 once its review approves, and take the two counts from the released app after the next Board.app release reaches your Mac. A task holds the measurement. / words: After release / blocks: /changes/the-request-relay-reads-the-board-only-when-its-head-has-cha / by: person ana / asked: How should the request relay's saving (crumbkit/board-app#7) be measured: …"
-    func item(_ path: String, _ line: String, _ digit: Character) -> [String: Any] {
+    func item(_ path: String, _ question: String, _ line: String, _ digit: Character)
+      -> [String: Any]
+    {
       [
         "board": "/Users/ana/Code/board", "path": path, "type": "plans/answer/v1",
         "digest": "sha256:" + String(repeating: digit, count: 64),
-        "question": "sha256:" + String(repeating: "e", count: 64), "line": line,
+        "question": "sha256:" + String(repeating: "e", count: 64), "question_path": question,
+        "line": line,
       ]
     }
     return request(
@@ -179,8 +183,12 @@ enum PreviewRequests {
         "plugin": "changes", "op": "changes.round", "path": "/rounds/20cea6a51d96ce49",
         "record": [
           "round": [
-            item("/projects/app/answers/20261125T0043Z-c0bf", line1, "a"),
-            item("/projects/app/answers/20261129T2143Z-1104", line2, "b"),
+            item(
+              "/projects/app/answers/20261125T0043Z-c0bf",
+              "/projects/app/questions/20261125T0040Z-7a9c", line1, "a"),
+            item(
+              "/projects/app/answers/20261129T2143Z-1104",
+              "/projects/app/questions/20261129T2140Z-1104", line2, "b"),
           ]
         ],
       ], minutesAgo: 1)
