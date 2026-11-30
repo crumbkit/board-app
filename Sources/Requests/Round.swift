@@ -166,7 +166,13 @@ public struct Round: Equatable, Sendable {
   /// on a Touch ID device such as the iPhone Duo, "Sign with Face ID" on a
   /// Face ID iPhone, and "Sign" on a device with none.
   public static func signTitle(_ biometry: Biometry?) -> String {
-    biometry.map { "Sign with \($0.name)" } ?? "Sign"
+    buttonTitle("Sign", biometry)
+  }
+
+  /// A signing button's title, `verb` with the device's biometry, such as
+  /// "Approve with Touch ID", or `verb` alone on a device with none.
+  public static func buttonTitle(_ verb: String, _ biometry: Biometry?) -> String {
+    biometry.map { "\(verb) with \($0.name)" } ?? verb
   }
 }
 

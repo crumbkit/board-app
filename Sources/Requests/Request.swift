@@ -152,6 +152,14 @@ public struct Request: Identifiable, Sendable {
     return shownLines(text)
   }
 
+  /// Whether the request opens on the sign screen, which has no thread and
+  /// no reply field: a round, or an action that shows a record or text.
+  public var opensAlone: Bool {
+    if isRound { return true }
+    if case .action = kind { return showsContent }
+    return false
+  }
+
   /// Whether an action shows a record or text, which its effect id covers.
   public var showsContent: Bool { effect.record != nil || effect.text != nil }
 

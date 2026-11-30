@@ -142,6 +142,12 @@ final class RoundTests: XCTestCase {
     XCTAssertEqual(Round.signTitle(.faceID), "Sign with Face ID")
   }
 
+  func testTheApproveButtonNamesTheBiometryAsSignDoes() {
+    XCTAssertEqual(Round.buttonTitle("Approve", .touchID), "Approve with Touch ID")
+    XCTAssertEqual(Round.buttonTitle("Approve", .faceID), "Approve with Face ID")
+    XCTAssertEqual(Round.buttonTitle("Approve", nil), "Approve")
+  }
+
   func testTheSignButtonNamesNoBiometryOnADeviceWithNone() {
     XCTAssertEqual(Round.signTitle(nil), "Sign")
   }

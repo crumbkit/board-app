@@ -213,6 +213,17 @@ final class RequestTests: XCTestCase {
     XCTAssertNil(try Self.action(#""record": 1"#).shownText)
   }
 
+  /// A round and an action that shows content open on the sign screen,
+  /// which has no thread and no reply field; anything else opens its thread.
+  func testARoundOrAnActionShowingContentOpensAloneAndOthersOpenTheirThread() throws {
+    XCTAssertTrue(try Self.request(Self.round(Self.answer)).opensAlone)
+    XCTAssertTrue(try Self.request(Self.round(#"{"type": "x"}"#)).opensAlone, "unreadable round")
+    XCTAssertTrue(try Self.action(#""record": {"a": "b"}"#).opensAlone)
+    XCTAssertTrue(try Self.action(#""text": "t""#).opensAlone)
+    XCTAssertFalse(try Self.request(Self.review).opensAlone, "a plain action")
+    XCTAssertFalse(try Self.request(Self.task).opensAlone, "a put")
+  }
+
   func testAPlainActionWithNoContentKeepsSayingItNamesTheTarget() throws {
     let review = try Self.request(Self.review)
     XCTAssertEqual(

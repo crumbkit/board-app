@@ -29,8 +29,10 @@
 
 - `Apps/iOS`: the iPhone and iPad app. It pairs with the Mac; once paired,
   it opens on the inbox: agents' questions above requests. A request opens
-  as a thread of its versions and replies; a round of answers and decisions
-  opens on its own screen, each line whole, with no reply field; a question
+  as a thread of its versions and replies; a round of answers and decisions,
+  or an action that shows a record or text such as a plan approval, opens on
+  its own sign screen with no reply field, each line or the content escaped
+  as the signed statement shows it; a question
   opens as its options and a note. On the open iPhone Duo in landscape, any
   of them sits beside the list. A half-folded iPhone Duo shows the inbox's
   tabletop layout, and an open round puts its lines above the fold and its

@@ -9,6 +9,8 @@
 // display, and beside the inbox on the open Duo in landscape, a side strip
 // holds Back, Sign, Raw and Refuse. Half folded, the lines sit above the fold
 // and the buttons below it. The sign button names the device's biometry.
+// An action that shows a record or text, such as a plan approval, opens here
+// too, with its content card in place of the lines and Approve for Sign.
 import Requests
 import SSHSig
 import SwiftUI
@@ -49,10 +51,17 @@ struct RoundView: View {
           .safeAreaInset(edge: .bottom, spacing: 0) { bar(canSign: canSign) }
           .navigationTitle(request.heading)
           .navigationBarTitleDisplayMode(.inline)
+          // The mockup's "‹ Inbox" and "✍︎ Raw". A toolbar shows a Label's
+          // icon alone, so each button draws its symbol and word itself.
+          .navigationBarBackButtonHidden(true)
           .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+              Button(action: { dismiss() }) { titled("Inbox", "chevron.left") }
+                .accessibilityLabel("Inbox")
+            }
             ToolbarItem(placement: .topBarTrailing) {
-              Button("Raw", systemImage: "signature") { signing = true }
-                .labelStyle(.titleAndIcon)
+              Button(action: { signing = true }) { titled("Raw", "signature") }
+                .accessibilityLabel("Raw")
             }
           }
       }
@@ -65,14 +74,23 @@ struct RoundView: View {
       actions: { Button("OK") { failure = nil } }, message: { Text(failure ?? "") })
   }
 
+  /// A bar button's symbol and word as one text. The iOS 26 bar draws only
+  /// the icon of a label that holds an image view, so the symbol is inlined.
+  private func titled(_ title: String, _ symbol: String) -> some View {
+    Text("\(Image(systemName: symbol)) \(title)")
+  }
+
   // MARK: Lines
 
   /// The plugin and board over the round's name, then each item's card. With
-  /// `notes`, the introduction comes first and what signing covers last.
+  /// `notes`, the introduction comes first and what signing covers last. An
+  /// action that shows a record or text shows its content card and note.
   private func lines(notes: Bool) -> some View {
     ScrollView {
       VStack(alignment: .leading, spacing: 12) {
-        if let round = request.round {
+        if !request.isRound {
+          Changes(request: request, latest: true, shared: requests.shared)
+        } else if let round = request.round {
           if notes { note(round.intro) }
           ForEach(Array(round.items.enumerated()), id: \.offset) { _, item in
             ItemCard(item: item)
@@ -138,9 +156,9 @@ struct RoundView: View {
         if let back { back() } else { dismiss() }
       }
       RoundButton(
-        title: "Sign", symbol: symbol, size: 56, prominent: true, labelled: true, action: sign
+        title: verb, symbol: symbol, size: 56, prominent: true, labelled: true, action: sign
       )
-      .accessibilityLabel(Round.signTitle(PhoneKey.biometry))
+      .accessibilityLabel(Round.buttonTitle(verb, PhoneKey.biometry))
       .disabled(!canSign)
       Spacer()
       RoundButton(title: "Raw", symbol: "signature", size: 48, labelled: true) { signing = true }
@@ -165,7 +183,8 @@ struct RoundView: View {
       Divider()
       VStack(spacing: 14) {
         Spacer()
-        note("Signing covers this list and no other.").multilineTextAlignment(.center)
+        note(request.isRound ? "Signing covers this list and no other." : request.limits)
+          .multilineTextAlignment(.center)
         HStack(spacing: 10) {
           refuseButton
           CapsuleButton(title: "Raw", symbol: "signature") { signing = true }
@@ -186,8 +205,13 @@ struct RoundView: View {
 
   private var signButton: some View {
     CapsuleButton(
-      title: Round.signTitle(PhoneKey.biometry), symbol: symbol, prominent: true, action: sign)
+      title: Round.buttonTitle(verb, PhoneKey.biometry), symbol: symbol, prominent: true,
+      action: sign)
   }
+
+  /// "Sign" for a round, "Approve" for an action that shows content, as the
+  /// mockup's two screens name their buttons.
+  private var verb: String { request.isRound ? "Sign" : "Approve" }
 
   private var symbol: String { PhoneKey.biometry.symbol }
 
@@ -237,7 +261,7 @@ struct ItemCard: View {
           detail("Board", item.board)
           detail("Path", item.path)
           detail("Digest", item.digest)
-          detail("Question", item.question)
+          detail("Question digest", item.question)
           ForEach(Array(item.others.enumerated()), id: \.offset) { _, field in
             detail(field.key, field.value)
           }
@@ -282,7 +306,7 @@ struct CapsuleButton: View {
     Button(action: action) {
       HStack(spacing: 6) {
         Image(systemName: symbol)
-        Text(title)
+        Text(title).lineLimit(1).minimumScaleFactor(0.75)
       }
       .font(.system(size: 17, weight: .semibold))
       .foregroundStyle(prominent ? Color.white : Color.primary)

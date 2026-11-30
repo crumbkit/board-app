@@ -210,7 +210,10 @@ struct ThreadHeader: View {
     .padding(.bottom, 12)
     .background(Palette.ground.opacity(0.94))
     .background(.ultraThinMaterial)
-    .overlay(alignment: .bottom) { Divider() }
+    // A drawn rule, since a Divider inside a horizontal stack turns vertical.
+    .overlay(alignment: .bottom) {
+      Rectangle().fill(Color(.separator)).frame(height: 0.5)
+    }
   }
 }
 
