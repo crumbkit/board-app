@@ -309,7 +309,9 @@ struct Changes: View {
               .font(.caption.weight(.semibold))
               .kerning(0.2)
               .foregroundStyle(Palette.secondary)
-            if let rows = request.shownFields {
+            if let json = request.shownJSON {
+              Text(json).font(.footnote.monospaced()).textSelection(.enabled)
+            } else if let rows = request.shownFields {
               ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
                 if index > 0 { Divider() }
                 VStack(alignment: .leading, spacing: 3) {
@@ -317,7 +319,7 @@ struct Changes: View {
                   fieldChange(row).font(.system(size: 15))
                 }
               }
-            } else if let text = request.effect.text {
+            } else if let text = request.shownText {
               Text(text).font(.footnote.monospaced()).textSelection(.enabled)
             }
           }

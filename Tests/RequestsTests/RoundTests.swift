@@ -64,19 +64,58 @@ final class RoundTests: XCTestCase {
     XCTAssertFalse(Round.isRound(try effect(#""plugin": "x", "op": "x.round", "path": "/r""#)))
   }
 
-  func testALinesLabelsAreMarkedAndItsTextIsUnchanged() throws {
+  /// Board writes the labels, but an agent writes the text between them, and
+  /// that text may hold " / by: " itself. The phone cannot tell the two
+  /// apart, so it bolds only the label that starts the line.
+  func testOnlyTheLabelThatStartsTheLineIsBold() throws {
     let line =
-      "chose [measure-after-release]: Land it / words: a / b / blocks: /changes/x / by: person ana / asked: Why?"
+      "chose [measure-after-release]: Land it / words: a / by: person x / blocks: /changes/x / asked: Why?"
     let item = try XCTUnwrap(try round(#"{"round": [{"line": "\#(line)"}]}"#)?.items.first)
     XCTAssertEqual(item.parts.map(\.text).joined(), line)
-    XCTAssertEqual(
-      item.parts.filter(\.isLabel).map(\.text),
-      ["chose [measure-after-release]:", "words:", "blocks:", "by:", "asked:"])
+    XCTAssertEqual(item.parts.filter(\.isLabel).map(\.text), ["chose [measure-after-release]:"])
     let decision = try XCTUnwrap(
-      try round(#"{"round": [{"line": "decides: /c / refs: /r / urls: u / text: t"}]}"#)?.items
-        .first)
+      try round(#"{"round": [{"line": "decides: /c / refs: /r / text: t"}]}"#)?.items.first)
+    XCTAssertEqual(decision.parts.filter(\.isLabel).map(\.text), ["decides:"])
+    let unlabelled = try XCTUnwrap(
+      try round(#"{"round": [{"line": "plain words / by: x"}]}"#)?.items.first)
+    XCTAssertEqual(unlabelled.parts.filter(\.isLabel), [])
+  }
+
+  /// The statement escapes control and format characters with `shown`, so
+  /// the screen draws the same escapes and never a reordered or hidden text.
+  func testALineWithAnOverrideOrAZeroWidthCharacterIsShownEscaped() throws {
+    let item = try XCTUnwrap(
+      try round(#"{"round": [{"line": "words: abc\u202edef\u200bg"}]}"#)?.items.first)
+    XCTAssertEqual(item.shownLine, #"words: abc\u{202e}def\u{200b}g"#)
+    XCTAssertEqual(item.parts.map(\.text).joined(), item.shownLine)
+    XCTAssertEqual(item.parts.first?.text, "words:")
+  }
+
+  func testAPlainLineIsShownUnchanged() throws {
+    let item = try XCTUnwrap(
+      try round(#"{"round": [{"line": "words: caf\u00e9 — “quoted”"}]}"#)?.items.first)
+    XCTAssertEqual(item.shownLine, "words: café — “quoted”")
+    XCTAssertEqual(item.shownLine, item.line)
+  }
+
+  /// An item's fields beyond the six the screen names are signed too, so
+  /// Details lists them: `chosen` on an answer and `bound` on a decision.
+  func testAnItemsOtherFieldsAreListedForDetails() throws {
+    let url = try XCTUnwrap(
+      Bundle.module.url(
+        forResource: "round.effect.json", withExtension: nil, subdirectory: "Fixtures/round"))
+    let fixture = try XCTUnwrap(Round(try Effect(json: Data(contentsOf: url))))
+    XCTAssertEqual(fixture.items[0].others.map(\.key), ["chosen"])
     XCTAssertEqual(
-      decision.parts.filter(\.isLabel).map(\.text), ["decides:", "refs:", "urls:", "text:"])
+      fixture.items[0].others.first?.value, "Keep the current rule, biometryCurrentSet.")
+    XCTAssertEqual(fixture.items[1].others.map(\.key), ["bound"])
+    let bound = try XCTUnwrap(fixture.items[1].others.first?.value)
+    XCTAssertTrue(bound.contains("/changes/relay-reads-on-head-change/plans/20261129T2143Z.md"))
+    XCTAssertTrue(bound.contains("sha256:c3e5a7c9"))
+    let plain = try XCTUnwrap(
+      try round(#"{"round": [{"type": "plans/answer/v1", "path": "/p", "line": "a"}]}"#)?.items
+        .first)
+    XCTAssertEqual(plain.others, [], "the twin with only the six fields lists nothing more")
   }
 
   func testTheIntroductionSaysWhoseRecordsTheyAre() throws {

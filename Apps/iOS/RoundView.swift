@@ -1,13 +1,16 @@
 // A round: the answers and decisions an agent asks the owner to sign at once.
-// It follows the signed-off round design: each line shows whole, exactly as
-// signed, with only its labels in bold, and the board, path, digest and
-// question behind Details. There is no reply field, because a round has no
+// It follows the signed-off round design: each line shows whole, escaped
+// exactly as the statement shows it, and the board, path, digest, question
+// and any other field behind Details. Only the label that starts a line is
+// bold, because the phone cannot tell a later label Board wrote from one an
+// agent typed in its text. There is no reply field, because a round has no
 // thread. On a normal iPhone and the open Duo in portrait, Refuse and Sign sit
 // in a bar at the bottom and Raw in the navigation bar. On the Duo's outer
 // display, and beside the inbox on the open Duo in landscape, a side strip
 // holds Back, Sign, Raw and Refuse. Half folded, the lines sit above the fold
 // and the buttons below it. The sign button names the device's biometry.
 import Requests
+import SSHSig
 import SwiftUI
 
 struct RoundView: View {
@@ -235,6 +238,9 @@ struct ItemCard: View {
           detail("Path", item.path)
           detail("Digest", item.digest)
           detail("Question", item.question)
+          ForEach(Array(item.others.enumerated()), id: \.offset) { _, field in
+            detail(field.key, field.value)
+          }
         }
       }
     }
@@ -256,7 +262,8 @@ struct ItemCard: View {
     if let value {
       VStack(alignment: .leading, spacing: 1) {
         Text(name).font(.caption).foregroundStyle(Palette.secondary)
-        Text(value).font(.footnote.monospaced()).textSelection(.enabled)
+        // Escaped as the statement shows it, so no value hides or reorders text.
+        Text(shown(value)).font(.footnote.monospaced()).textSelection(.enabled)
       }
     }
   }

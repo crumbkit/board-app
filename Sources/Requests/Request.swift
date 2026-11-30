@@ -127,7 +127,7 @@ public struct Request: Identifiable, Sendable {
   /// The title of an action's shown record: its `title`, or the
   /// `plan_title` of the record `changes.approve` shows.
   var shownTitle: String? {
-    effect.record?["title"]?.string ?? effect.record?["plan_title"]?.string
+    (effect.record?["title"]?.string ?? effect.record?["plan_title"]?.string).map(shown)
   }
 
   /// The fields of the record an action shows, each with its value, or nil
@@ -135,6 +135,21 @@ public struct Request: Identifiable, Sendable {
   public var shownFields: [FieldRow]? {
     guard case .action = kind, let record = effect.record else { return nil }
     return FieldDiff.compare(.object([]), record).changed.filter { !$0.key.isEmpty }
+  }
+
+  /// The JSON of the record an action shows, pretty-printed with each line
+  /// escaped as the statement shows it, when the record has no fields to
+  /// list: a string, number, array or `{}`. Nil for a record with fields,
+  /// which `shownFields` lists, and for an action that shows no record.
+  public var shownJSON: String? {
+    guard let rows = shownFields, rows.isEmpty, let record = effect.record else { return nil }
+    return shownLines(record.pretty)
+  }
+
+  /// The text an action shows, each line escaped as the statement shows it.
+  public var shownText: String? {
+    guard case .action = kind, let text = effect.text else { return nil }
+    return shownLines(text)
   }
 
   /// Whether an action shows a record or text, which its effect id covers.
@@ -236,6 +251,12 @@ public struct Request: Identifiable, Sendable {
 
 private func capitalized(_ word: String) -> String {
   word.prefix(1).uppercased() + word.dropFirst()
+}
+
+/// `text` with each line escaped by `shown`, as the statement shows it.
+private func shownLines(_ text: String) -> String {
+  text.split(separator: "\n", omittingEmptySubsequences: false).map { shown(String($0)) }
+    .joined(separator: "\n")
 }
 
 /// "an" before a noun that starts with a vowel, else "a".

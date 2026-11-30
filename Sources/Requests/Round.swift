@@ -23,39 +23,45 @@ public struct Round: Equatable, Sendable {
     /// The card's label, such as "Answer 1 of 2".
     public let kind: String
 
+    /// Every other field of the item, such as `chosen` on an answer or
+    /// `bound` on a decision, in the record's order. They are signed with the
+    /// rest, so Details lists them. A field of the six above that is not a
+    /// string is listed here too, so nothing in the item goes unshown.
+    public let others: [Field]
+
+    /// One field of an item: its key and its value as the statement shows
+    /// it, a string's text or else its JSON, with hidden characters escaped.
+    public struct Field: Equatable, Sendable {
+      public let key: String
+      public let value: String
+    }
+
     /// One run of the line: a label such as `words:` or the text after it.
     public struct Part: Equatable, Sendable {
       public let text: String
       public let isLabel: Bool
     }
 
-    /// The line cut into its labels and the text between them. Joined, the
-    /// parts are the line exactly, so bolding a label never changes what the
-    /// owner reads. A label counts only at the start of the line or after
-    /// ` / `, so prose that happens to hold `by:` elsewhere stays plain.
+    /// The line as the signed statement shows it: control and format
+    /// characters, such as a right-to-left override or a zero-width space,
+    /// escaped by `shown`. The screen draws this, never the raw line, so it
+    /// cannot show reordered or hidden text.
+    public var shownLine: String { shown(line) }
+
+    /// The shown line cut into the label that starts it and the rest. Joined,
+    /// the parts are `shownLine` exactly, so bolding never changes what the
+    /// owner reads. Board writes the labels after each ` / ` too, but an agent
+    /// writes the text between them, which may itself hold ` / by: `. The
+    /// phone cannot tell a label Board wrote from one an agent typed, so it
+    /// bolds only the first label and leaves the rest of the line plain.
     public var parts: [Part] {
-      var parts: [Part] = []
-      var text = ""
-      var rest = Substring(line)
-      var atStart = true
-      while !rest.isEmpty {
-        if atStart, let label = Self.label(at: rest) {
-          if !text.isEmpty { parts.append(Part(text: text, isLabel: false)) }
-          text = ""
-          parts.append(Part(text: String(label), isLabel: true))
-          rest = rest.dropFirst(label.count)
-          atStart = false
-        } else if rest.hasPrefix(" / ") {
-          text += " / "
-          rest = rest.dropFirst(3)
-          atStart = true
-        } else {
-          text.append(rest.removeFirst())
-          atStart = false
-        }
+      let text = Substring(shownLine)
+      guard let label = Self.label(at: text) else {
+        return [Part(text: String(text), isLabel: false)]
       }
-      if !text.isEmpty { parts.append(Part(text: text, isLabel: false)) }
-      return parts
+      let rest = text.dropFirst(label.count)
+      return [Part(text: String(label), isLabel: true)]
+        + (rest.isEmpty ? [] : [Part(text: String(rest), isLabel: false)])
     }
 
     /// The labels Board's line format uses, from crumbkit/board's
@@ -95,15 +101,27 @@ public struct Round: Equatable, Sendable {
     else { return nil }
     var items: [Item] = []
     for (index, value) in values.enumerated() {
-      guard case .object = value, let line = value["line"]?.string else { return nil }
+      guard case .object(let fields) = value, let line = value["line"]?.string else { return nil }
       let type = value["type"]?.string
+      let named = ["type", "board", "path", "digest", "question", "line"]
+      let others = fields.filter { !(named.contains($0.key) && $0.value.string != nil) }
+        .map { Item.Field(key: shown($0.key), value: Self.displayed($0.value)) }
       items.append(
         Item(
           type: type, board: value["board"]?.string, path: value["path"]?.string,
           digest: value["digest"]?.string, question: value["question"]?.string, line: line,
-          kind: "\(Self.noun(type).capitalizedFirst) \(index + 1) of \(values.count)"))
+          kind: "\(Self.noun(type).capitalizedFirst) \(index + 1) of \(values.count)",
+          others: others))
     }
     self.items = items
+  }
+
+  /// A value as the statement shows it: a string's text, or else its JSON
+  /// pretty-printed, each line escaped by `shown`.
+  static func displayed(_ value: JSONValue) -> String {
+    if let text = value.string { return shown(text) }
+    return value.pretty.split(separator: "\n", omittingEmptySubsequences: false)
+      .map { shown(String($0)) }.joined(separator: "\n")
   }
 
   private static func noun(_ type: String?) -> String {

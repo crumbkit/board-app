@@ -184,6 +184,35 @@ final class RequestTests: XCTestCase {
       text.limits, "Approving covers exactly this content. If it changes, github has to ask again.")
   }
 
+  static func action(_ content: String) throws -> Request {
+    try request(#""plugin": "x", "op": "x.do", "path": "/a/b", "# + content)
+  }
+
+  /// A record that is not an object with fields has no rows, so the card
+  /// shows its JSON instead, and is never empty.
+  func testAScalarArrayOrEmptyRecordIsShownAsItsJSON() throws {
+    XCTAssertEqual(try Self.action(#""record": "hi""#).shownJSON, #""hi""#)
+    XCTAssertEqual(try Self.action(#""record": 7"#).shownJSON, "7")
+    XCTAssertEqual(try Self.action(#""record": [1, 2]"#).shownJSON, "[\n  1,\n  2\n]")
+    XCTAssertEqual(try Self.action(#""record": {}"#).shownJSON, "{}")
+    XCTAssertEqual(
+      try Self.action(#""record": "a\u202eb""#).shownJSON, #""a\u{202e}b""#, "escaped as signed")
+  }
+
+  func testAnObjectRecordIsShownAsFieldsAndNotAsJSON() throws {
+    let request = try Self.action(#""record": {"a": "b"}"#)
+    XCTAssertNil(request.shownJSON)
+    XCTAssertEqual(request.shownFields?.map(\.key), ["a"])
+  }
+
+  /// An action's text is shown line by line as the statement shows it.
+  func testAnActionsTextIsShownEscapedAndPlainTextUnchanged() throws {
+    XCTAssertEqual(
+      try Self.action(#""text": "one\u202e\ntwo\u200b""#).shownText, "one\\u{202e}\ntwo\\u{200b}")
+    XCTAssertEqual(try Self.action(#""text": "one\ntwo""#).shownText, "one\ntwo")
+    XCTAssertNil(try Self.action(#""record": 1"#).shownText)
+  }
+
   func testAPlainActionWithNoContentKeepsSayingItNamesTheTarget() throws {
     let review = try Self.request(Self.review)
     XCTAssertEqual(
