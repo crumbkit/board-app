@@ -300,7 +300,31 @@ struct Changes: View {
   var body: some View {
     let rows = request.lineRows
     VStack(alignment: .leading, spacing: 10) {
-      if case .action(let verb) = request.kind {
+      if case .action(let verb) = request.kind, request.showsContent {
+        // The effect id covers the record or text, so the card shows it and
+        // the note says the approval covers exactly it.
+        card {
+          VStack(alignment: .leading, spacing: 8) {
+            Text("What \(request.plugin) asks to \(verb)".uppercased())
+              .font(.caption.weight(.semibold))
+              .kerning(0.2)
+              .foregroundStyle(Palette.secondary)
+            if let rows = request.shownFields {
+              ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
+                if index > 0 { Divider() }
+                VStack(alignment: .leading, spacing: 3) {
+                  Text(row.key).font(.system(size: 17))
+                  fieldChange(row).font(.system(size: 15))
+                }
+              }
+            } else if let text = request.effect.text {
+              Text(text).font(.footnote.monospaced()).textSelection(.enabled)
+            }
+          }
+          .padding(16)
+        }
+        note(request.limits)
+      } else if case .action(let verb) = request.kind {
         card {
           Text(
             "\(request.plugin) can \(verb) from this \(request.target) whenever it runs. It will not ask again until you take the approval back."
@@ -636,5 +660,10 @@ struct RefuseAlert: ViewModifier {
 #Preview("Stale") {
   NavigationStack {
     RequestView(request: PreviewRequests.stale, requests: PhoneRequests(preview: []))
+  }
+}
+#Preview("Plan approval") {
+  NavigationStack {
+    RequestView(request: PreviewRequests.planApproval, requests: PhoneRequests(preview: []))
   }
 }

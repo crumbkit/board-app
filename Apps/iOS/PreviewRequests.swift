@@ -1,6 +1,7 @@
 // Requests with real diffs, for previews: a task whose dates move, in a
 // thread of two versions and a reply, a control whose budget rises, a plain
-// review action, and a task with a long title.
+// review action, a task with a long title, a round of two answers, a round
+// the phone cannot read, and a plan approval that shows its record.
 import Foundation
 import Requests
 import SSHSig
@@ -160,7 +161,56 @@ enum PreviewRequests {
       ], prior: nil, current: "4e5b030", minutesAgo: 1)
   }
 
-  static var all: [Request] { [task, control, review, longTask] }
+  /// A round of two answers, worded as `changes round` words each line.
+  static var round: Request {
+    let line1 =
+      "chose [a]: Keep the current rule, biometryCurrentSet. Only Touch ID (Face ID on the phone) unlocks the key, the passcode is never accepted, and adding or removing a fingerprint makes the key unusable, so you then create a new key and add its line to the allowed signers files. / words: Keep current rule / blocks: /tasks/signer-states-which-secure-enclave-access-rule-its-key-uses.md / by: person ana / asked: Which rule should decide when your signing key may be used? The key lives in the Mac's (and the phone's) Secure Enclave and signs your orders and plan approvals. T…"
+    let line2 =
+      "chose [measure-after-release]: Land #7 once its review approves, and take the two counts from the released app after the next Board.app release reaches your Mac. A task holds the measurement. / words: After release / blocks: /changes/the-request-relay-reads-the-board-only-when-its-head-has-cha / by: person ana / asked: How should the request relay's saving (crumbkit/board-app#7) be measured: …"
+    func item(_ path: String, _ line: String, _ digit: Character) -> [String: Any] {
+      [
+        "board": "/Users/ana/Code/board", "path": path, "type": "plans/answer/v1",
+        "digest": "sha256:" + String(repeating: digit, count: 64),
+        "question": "sha256:" + String(repeating: "e", count: 64), "line": line,
+      ]
+    }
+    return request(
+      fields: [
+        "plugin": "changes", "op": "changes.round", "path": "/rounds/20cea6a51d96ce49",
+        "record": [
+          "round": [
+            item("/projects/app/answers/20261125T0043Z-c0bf", line1, "a"),
+            item("/projects/app/answers/20261129T2143Z-1104", line2, "b"),
+          ]
+        ],
+      ], minutesAgo: 1)
+  }
+
+  /// A round whose record holds no line, which the phone cannot show.
+  static var unreadableRound: Request {
+    request(
+      fields: [
+        "plugin": "changes", "op": "changes.round", "path": "/rounds/0f1e2d3c4b5a6978",
+        "record": ["round": [["type": "plans/answer/v1"]]],
+      ], minutesAgo: 3)
+  }
+
+  /// A plan approval: the record `changes.approve` shows.
+  static var planApproval: Request {
+    request(
+      fields: [
+        "plugin": "changes", "op": "changes.approve",
+        "path": "/changes/install-sheet-signs/approvals/20261128T1756Z",
+        "record": [
+          "change": "/changes/install-sheet-signs",
+          "plan": "/changes/install-sheet-signs/plans/20261128T1756Z.md",
+          "plan_title": "Board.app's install sheet lets this Mac sign approvals and orders",
+          "answer": "/projects/app/answers/20261128T1756Z-faa5", "chosen": "Approve",
+        ],
+      ], minutesAgo: 26 * 60)
+  }
+
+  static var all: [Request] { [round, planApproval, task, control, review, longTask] }
 
   private static func request(
     fields: [String: Any], board: String = "owner/board", prior: String? = nil,
@@ -259,8 +309,9 @@ enum PreviewQuestions {
 
 /// Launch options that open the app on these requests instead of iCloud's,
 /// for screenshots in the Simulator. `-fixtures` turns them on; `-open task`
-/// opens a request or question by its name here (`merge`, `decision` or
-/// `listings` for a question), `-choose b` chooses an
+/// opens a request or question by its name here (`round`, `badRound` or
+/// `plan` for a round, an unreadable round or a plan approval; `merge`,
+/// `decision` or `listings` for a question), `-choose b` chooses an
 /// option on the open question (or `other`), `-note text` types a note,
 /// `-sent` marks the first question as sending with the banner, `-refused`
 /// shows the Already Answered alert, `-empty` shows nothing waiting,
@@ -300,6 +351,9 @@ enum Fixture {
     case "review": PreviewRequests.review
     case "stale": PreviewRequests.stale
     case "noPrior": PreviewRequests.noPrior
+    case "round": PreviewRequests.round
+    case "badRound": PreviewRequests.unreadableRound
+    case "plan": PreviewRequests.planApproval
     default: nil
     }
   }

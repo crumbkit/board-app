@@ -1,0 +1,34 @@
+{
+  "$type": "board/effect/v1",
+  "board": "/Users/ana/Code/board",
+  "plugin": "changes",
+  "op": "changes.round",
+  "path": "/rounds/20cea6a51d96ce49",
+  "digest": "sha256:20cea6a51d96ce4971f7713b7dd4fb58bd4af630bc95ad32f44c743ed0a69634",
+  "record": {
+    "round": [
+      {
+        "board": "/Users/ana/Code/board",
+        "chosen": "Keep the current rule, biometryCurrentSet.",
+        "digest": "sha256:3f1c0a5e9b2d4c6f8e0a1b3c5d7e9f1a2b4c6d8e0f1a3b5c7d9e1f3a5b7c9d1e",
+        "line": "chose [a]: Keep the current rule, biometryCurrentSet. / words: Keep current rule / blocks: /tasks/signer-states-its-key-rule.md / by: person ana / asked: Which rule should decide when your signing key may be used?",
+        "path": "/projects/app/answers/20261125T0043Z-c0bf",
+        "question": "sha256:7a9c1e3f5b7d9f1b3d5f7a9c1e3f5b7d9f1b3d5f7a9c1e3f5b7d9f1b3d5f7a9c",
+        "type": "plans/answer/v1"
+      },
+      {
+        "board": "/Users/ana/Code/board",
+        "bound": [
+          {
+            "digest": "sha256:c3e5a7c9e1a3c5e7a9c1e3a5c7e9a1c3e5a7c9e1a3c5e7a9c1e3a5c7e9a1c3e5",
+            "path": "/changes/relay-reads-on-head-change/plans/20261129T2143Z.md"
+          }
+        ],
+        "digest": "sha256:b2d4f6a8c0e2a4c6e8a0c2e4a6c8e0a2c4e6a8c0e2a4c6e8a0c2e4a6c8e0a2c4",
+        "line": "decides: /changes/relay-reads-on-head-change / text: Measure after the release reaches the Mac — “café” stays as typed. / by: person ana",
+        "path": "/projects/app/decisions/20261129T2143Z-1104",
+        "type": "plans/decision/v1"
+      }
+    ]
+  }
+}

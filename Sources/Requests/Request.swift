@@ -60,11 +60,16 @@ public struct Request: Identifiable, Sendable {
     return parts.count == 3 ? String(parts[1]) : "file"
   }
 
-  /// The thing's name: its title, or else its file name in words. A plain
-  /// action names the last two segments of its path, such as `fix-sync report`.
+  /// The thing's name: its title, or else its file name in words. A round
+  /// is named by what it counts, such as "Sign 2 answers". An action names
+  /// the title of the record it shows, or else the last two segments of its
+  /// path, such as `fix-sync report`.
   public var name: String {
+    if isRound { return "Sign " + (round?.counted ?? "a round") }
     let segments = effect.path.split(separator: "/").map(String.init)
-    if case .action = kind { return segments.suffix(2).joined(separator: " ") }
+    if case .action = kind {
+      return shownTitle ?? segments.suffix(2).joined(separator: " ")
+    }
     if let title = record?["title"]?.string ?? frontMatter["title"] { return title }
     let stem = ((segments.last ?? "") as NSString).deletingPathExtension
     let words = stem.replacingOccurrences(of: "-", with: " ").replacingOccurrences(
@@ -72,25 +77,68 @@ public struct Request: Identifiable, Sendable {
     return words.prefix(1).uppercased() + words.dropFirst()
   }
 
-  /// The request screen's title, such as "Change a Task" or "Post a Review".
+  /// The request screen's title, such as "Change a Task", "Post a Review"
+  /// or "Sign 2 Answers".
   public var heading: String {
-    switch kind {
-    case .change: "Change a \(capitalized(noun))"
-    case .add: "Add a \(capitalized(noun))"
-    case .remove: "Remove a \(capitalized(noun))"
-    case .action(let verb): "\(capitalized(verb)) a \(capitalized(singular))"
+    if isRound { return titled("Sign " + (round?.counted ?? "a round")) }
+    return switch kind {
+    case .change: "Change \(article(noun)) \(capitalized(noun))"
+    case .add: "Add \(article(noun)) \(capitalized(noun))"
+    case .remove: "Remove \(article(noun)) \(capitalized(noun))"
+    case .action(let verb):
+      "\(capitalized(verb)) \(article(shownNoun ?? singular)) \(capitalized(shownNoun ?? singular))"
     }
   }
 
-  /// The inbox row's sentence, such as "tasks wants to change this task".
+  /// The inbox row's sentence, such as "tasks wants to change this task" or
+  /// "changes asks you to sign 2 answers".
   public var sentence: String {
-    switch kind {
+    if isRound { return "\(plugin) asks you to sign \(round?.counted ?? "a round")" }
+    return switch kind {
     case .change: "\(plugin) wants to change this \(noun)"
     case .add: "\(plugin) wants to add this \(noun)"
     case .remove: "\(plugin) wants to remove this \(noun)"
-    case .action(let verb): "\(plugin) asks to \(verb) it"
+    case .action(let verb):
+      shownNoun.map { "\(plugin) asks you to \(verb) this \($0)" } ?? "\(plugin) asks to \(verb) it"
     }
   }
+
+  /// Whether the request asks for a round: plugin `changes`, op
+  /// `changes.round`.
+  public var isRound: Bool { Round.isRound(effect) }
+
+  /// The round the request asks the owner to sign, or nil when it is not a
+  /// round or the phone cannot read its lines.
+  public var round: Round? { Round(effect) }
+
+  /// Whether the screen may offer to sign: false for a round whose lines the
+  /// phone cannot read, so the owner never signs what the screen did not show.
+  public var isSignable: Bool { !isRound || round != nil }
+
+  /// What an action's shown record is, from its `$type`, or `plan` for the
+  /// record `changes.approve` shows. Nil for an action that shows no record,
+  /// or a record whose kind the phone does not know.
+  var shownNoun: String? {
+    guard case .action = kind, effect.record != nil else { return nil }
+    if noun != "file" { return noun }
+    return effect.plugin == "changes" && effect.op == "changes.approve" ? "plan" : nil
+  }
+
+  /// The title of an action's shown record: its `title`, or the
+  /// `plan_title` of the record `changes.approve` shows.
+  var shownTitle: String? {
+    effect.record?["title"]?.string ?? effect.record?["plan_title"]?.string
+  }
+
+  /// The fields of the record an action shows, each with its value, or nil
+  /// when it shows no record.
+  public var shownFields: [FieldRow]? {
+    guard case .action = kind, let record = effect.record else { return nil }
+    return FieldDiff.compare(.object([]), record).changed.filter { !$0.key.isEmpty }
+  }
+
+  /// Whether an action shows a record or text, which its effect id covers.
+  public var showsContent: Bool { effect.record != nil || effect.text != nil }
 
   /// Whether the file changed after the plugin asked, so an approval would
   /// not fit: the blob there now is not the one the put replaces, or the one
@@ -159,6 +207,9 @@ public struct Request: Identifiable, Sendable {
 
   /// What the approval does not cover, or why it can go stale.
   public var limits: String {
+    if case .action = kind, showsContent {
+      return "Approving covers exactly this content. If it changes, \(plugin) has to ask again."
+    }
     if case .action(let verb) = kind {
       return
         "Your approval names the \(target), not its words. If the \(target) changes, \(plugin) can \(verb) the new words."
@@ -185,6 +236,20 @@ public struct Request: Identifiable, Sendable {
 
 private func capitalized(_ word: String) -> String {
   word.prefix(1).uppercased() + word.dropFirst()
+}
+
+/// "an" before a noun that starts with a vowel, else "a".
+private func article(_ noun: String) -> String {
+  "aeiou".contains(noun.prefix(1).lowercased()) && !noun.isEmpty ? "an" : "a"
+}
+
+/// Each word capitalized except "and" and "a" after the first, as a
+/// navigation title: "Sign 2 answers and decisions" is "Sign 2 Answers and
+/// Decisions".
+private func titled(_ words: String) -> String {
+  words.split(separator: " ").enumerated().map { index, word in
+    index > 0 && ["and", "a"].contains(word) ? String(word) : capitalized(String(word))
+  }.joined(separator: " ")
 }
 
 /// The questions and requests waiting, each newest first, and the boards

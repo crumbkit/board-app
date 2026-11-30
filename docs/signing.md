@@ -7,7 +7,11 @@
   line names: `board/approve/v1` for a pending effect, `board/write/v1` for the
   owner's own write under `effects/`.
 - The phone signs `Effect.approval` of the effect it shows, in
-  `board/approve/v1`, and a pairing transcript with no namespace.
+  `board/approve/v1`, and a pairing transcript with no namespace. A round of
+  answers and decisions (`changes.round`) is such an effect, so it adds no
+  statement layout and no namespace. `EffectTests` pins the phone's
+  statement for a round against the one Board's `Effect::approval` printed
+  at crumbkit/board 6827bb87.
 - Each signature needs biometry; [security](security.md) covers the keys.
 
 Board verifies every signature with `ssh-keygen -Y verify` against

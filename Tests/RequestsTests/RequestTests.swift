@@ -123,4 +123,73 @@ final class RequestTests: XCTestCase {
     XCTAssertFalse(try Self.request(rm, current: "aaaa").isStale)
     XCTAssertTrue(try Self.request(rm, current: "bbbb").isStale)
   }
+
+  static func round(_ items: String) -> String {
+    #""plugin": "changes", "op": "changes.round", "path": "/rounds/0123456789abcdef", "#
+      + #""record": {"round": ["# + items + "]}"
+  }
+
+  static let answer = #"{"type": "plans/answer/v1", "line": "chose [a]: Yes / by: person ana"}"#
+  static let decision = #"{"type": "plans/decision/v1", "line": "decides: /changes/x / text: Go"}"#
+
+  func testARoundIsHeadedAndWordedByWhatItCounts() throws {
+    let one = try Self.request(Self.round(Self.decision))
+    XCTAssertEqual(one.name, "Sign 1 decision")
+    XCTAssertEqual(one.heading, "Sign 1 Decision")
+    XCTAssertEqual(one.sentence, "changes asks you to sign 1 decision")
+    let two = try Self.request(Self.round(Self.answer + "," + Self.answer))
+    XCTAssertEqual(two.name, "Sign 2 answers")
+    XCTAssertEqual(two.heading, "Sign 2 Answers")
+    XCTAssertEqual(two.sentence, "changes asks you to sign 2 answers")
+    let both = try Self.request(Self.round(Self.answer + "," + Self.decision))
+    XCTAssertEqual(both.name, "Sign 2 answers and decisions")
+    XCTAssertEqual(both.heading, "Sign 2 Answers and Decisions")
+    XCTAssertEqual(both.sentence, "changes asks you to sign 2 answers and decisions")
+  }
+
+  func testAnUnreadableRoundCannotBeSignedAndItsReadableTwinCan() throws {
+    let unreadable = try Self.request(Self.round(#"{"type": "plans/answer/v1"}"#))
+    XCTAssertTrue(unreadable.isRound)
+    XCTAssertNil(unreadable.round)
+    XCTAssertFalse(unreadable.isSignable)
+    XCTAssertEqual(unreadable.name, "Sign a round")
+    XCTAssertEqual(unreadable.heading, "Sign a Round")
+    XCTAssertEqual(unreadable.sentence, "changes asks you to sign a round")
+    let readable = try Self.request(Self.round(Self.answer))
+    XCTAssertNotNil(readable.round)
+    XCTAssertTrue(readable.isSignable)
+    XCTAssertTrue(try Self.request(Self.review).isSignable, "a request that is not a round")
+  }
+
+  func testAnActionShowingARecordSaysTheApprovalCoversExactlyThatContent() throws {
+    let approve = try Self.request(
+      #""plugin": "changes", "op": "changes.approve", "path": "/changes/x/approvals/1", "#
+        + #""record": {"change": "/changes/x", "plan_title": "Install sheet signs"}"#)
+    XCTAssertEqual(
+      approve.limits,
+      "Approving covers exactly this content. If it changes, changes has to ask again.")
+    XCTAssertEqual(approve.heading, "Approve a Plan")
+    XCTAssertEqual(approve.name, "Install sheet signs")
+    XCTAssertEqual(approve.sentence, "changes asks you to approve this plan")
+    XCTAssertEqual(approve.shownFields?.map(\.key), ["change", "plan_title"])
+    XCTAssertNil(try Self.request(Self.review).shownFields, "a plain action shows no record")
+    let agree = try Self.request(
+      #""plugin": "artifacts", "op": "artifacts.agree", "path": "/artifacts/3h5c", "#
+        + #""record": {"$type": "artifacts/artifact/v1", "shows": "Mockup"}"#)
+    XCTAssertEqual(agree.heading, "Agree an Artifact")
+    XCTAssertEqual(agree.sentence, "artifacts asks you to agree this artifact")
+    let text = try Self.request(
+      #""plugin": "github", "op": "boundary.override", "path": "/crossings/ab", "text": "x""#)
+    XCTAssertEqual(
+      text.limits, "Approving covers exactly this content. If it changes, github has to ask again.")
+  }
+
+  func testAPlainActionWithNoContentKeepsSayingItNamesTheTarget() throws {
+    let review = try Self.request(Self.review)
+    XCTAssertEqual(
+      review.limits,
+      "Your approval names the report, not its words. If the report changes, review can post the new words."
+    )
+    XCTAssertEqual(review.allows, "Approving lets review post from this report whenever it runs.")
+  }
 }

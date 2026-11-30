@@ -1,0 +1,304 @@
+// A round: the answers and decisions an agent asks the owner to sign at once.
+// It follows the signed-off round design: each line shows whole, exactly as
+// signed, with only its labels in bold, and the board, path, digest and
+// question behind Details. There is no reply field, because a round has no
+// thread. On a normal iPhone and the open Duo in portrait, Refuse and Sign sit
+// in a bar at the bottom and Raw in the navigation bar. On the Duo's outer
+// display, and beside the inbox on the open Duo in landscape, a side strip
+// holds Back, Sign, Raw and Refuse. Half folded, the lines sit above the fold
+// and the buttons below it. The sign button names the device's biometry.
+import Requests
+import SwiftUI
+
+struct RoundView: View {
+  let request: Request
+  let requests: PhoneRequests
+  /// Closes the round from the side strip beside the inbox. Nil when the
+  /// round is pushed onto the inbox's stack.
+  var back: (() -> Void)?
+  @State private var signing = Fixture.sheet == "sign"
+  @State private var refusing: Request?
+  @State private var failure: String?
+  @State private var halfOpen = false
+  @Environment(\.horizontalSizeClass) private var sizeClass
+  @Environment(\.dismiss) private var dismiss
+
+  var body: some View {
+    let canSign =
+      request.isSignable && requests.thread(for: request).isApprovable(request) && !answering
+    GeometryReader { geometry in
+      // The Duo's outer display is compact like an iPhone but wider and
+      // shorter, so its controls move into a strip on the right edge.
+      let outer = sizeClass == .compact && geometry.size.height < geometry.size.width * 1.5
+      if back != nil || outer {
+        HStack(spacing: 0) {
+          lines(notes: false)
+          Divider()
+          strip(canSign: canSign)
+        }
+        .background(Palette.ground)
+        .toolbar(.hidden, for: .navigationBar)
+      } else if sizeClass == .regular && halfOpen {
+        tabletop(geometry, canSign: canSign)
+          .toolbar(.hidden, for: .navigationBar)
+      } else {
+        lines(notes: true)
+          .safeAreaInset(edge: .bottom, spacing: 0) { bar(canSign: canSign) }
+          .navigationTitle(request.heading)
+          .navigationBarTitleDisplayMode(.inline)
+          .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+              Button("Raw", systemImage: "signature") { signing = true }
+                .labelStyle(.titleAndIcon)
+            }
+          }
+      }
+    }
+    .background(HingeReader(halfOpen: $halfOpen))
+    .sheet(isPresented: $signing) { WhatYouSign(request: request) }
+    .refuseAlert($refusing, requests: requests)
+    .alert(
+      "Board could not send your answer", isPresented: .constant(failure != nil),
+      actions: { Button("OK") { failure = nil } }, message: { Text(failure ?? "") })
+  }
+
+  // MARK: Lines
+
+  /// The plugin and board over the round's name, then each item's card. With
+  /// `notes`, the introduction comes first and what signing covers last.
+  private func lines(notes: Bool) -> some View {
+    ScrollView {
+      VStack(alignment: .leading, spacing: 12) {
+        if let round = request.round {
+          if notes { note(round.intro) }
+          ForEach(Array(round.items.enumerated()), id: \.offset) { _, item in
+            ItemCard(item: item)
+          }
+          note(
+            "Signing covers this list and no other. If an answer, its question or a record it names changes, Board stops counting that answer and an agent asks you again."
+          )
+        } else {
+          unreadable
+        }
+      }
+      .padding(.horizontal, 16)
+      .padding(.vertical, 14)
+    }
+    .defaultScrollAnchor(.top)
+    .background(Palette.ground)
+    .safeAreaInset(edge: .top, spacing: 0) { ThreadHeader(request: request, versions: 1) }
+  }
+
+  /// What the screen shows when the round's record is not a list of items
+  /// that each hold a line. Sign stays off; Raw still shows the statement.
+  private var unreadable: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      Label {
+        Text("Board.app cannot read this round's lines.")
+      } icon: {
+        Image(systemName: "exclamationmark.triangle")
+      }
+      .font(.system(size: 17, weight: .semibold))
+      .foregroundStyle(.orange)
+      Text(
+        "The request does not hold a list of answers with a line each, so Board.app cannot show what you would sign. Refuse it, and ask the agent to run \(Text("board changes round").font(.system(size: 15).monospaced())) again. Raw shows the exact statement."
+      )
+      .font(.system(size: 16))
+    }
+    .padding(16)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .background(Palette.row, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+  }
+
+  private func note(_ text: String) -> some View {
+    Text(text).font(.footnote).foregroundStyle(Palette.secondary).padding(.horizontal, 4)
+  }
+
+  // MARK: Actions
+
+  /// Refuse, and Sign filling the rest of the bar.
+  private func bar(canSign: Bool) -> some View {
+    HStack(spacing: 10) {
+      refuseButton
+      signButton.disabled(!canSign)
+    }
+    .padding(.horizontal, 14)
+    .padding(.top, 12)
+    .padding(.bottom, 8)
+    .background(Palette.ground)
+  }
+
+  /// Back and Sign at the top of the strip, Raw and Refuse at the bottom.
+  private func strip(canSign: Bool) -> some View {
+    VStack(spacing: 18) {
+      RoundButton(title: "Back", symbol: "chevron.left", size: 48, labelled: true) {
+        if let back { back() } else { dismiss() }
+      }
+      RoundButton(
+        title: "Sign", symbol: symbol, size: 56, prominent: true, labelled: true, action: sign
+      )
+      .accessibilityLabel(Round.signTitle(PhoneKey.biometry))
+      .disabled(!canSign)
+      Spacer()
+      RoundButton(title: "Raw", symbol: "signature", size: 48, labelled: true) { signing = true }
+      RoundButton(title: "Refuse", symbol: "xmark", size: 48, labelled: true) {
+        refusing = request
+      }
+      .disabled(answering)
+    }
+    .padding(.top, 16)
+    .padding(.bottom, 20)
+    .frame(width: 84)
+  }
+
+  /// The lines above the fold, and below it what signing covers, then
+  /// Refuse, Raw and Sign. The fold is the middle of the whole screen, as the
+  /// inbox's tabletop layout finds it.
+  private func tabletop(_ geometry: GeometryProxy, canSign: Bool) -> some View {
+    let insets = geometry.safeAreaInsets
+    let fold = (geometry.size.height + insets.top + insets.bottom) / 2 - insets.top
+    return VStack(spacing: 0) {
+      lines(notes: false).frame(height: fold)
+      Divider()
+      VStack(spacing: 14) {
+        Spacer()
+        note("Signing covers this list and no other.").multilineTextAlignment(.center)
+        HStack(spacing: 10) {
+          refuseButton
+          CapsuleButton(title: "Raw", symbol: "signature") { signing = true }
+          signButton.frame(width: 220).disabled(!canSign)
+        }
+        Spacer()
+      }
+      .padding(20)
+      .frame(maxWidth: .infinity)
+      .background(Palette.ground)
+    }
+  }
+
+  private var refuseButton: some View {
+    CapsuleButton(title: "Refuse", symbol: "xmark") { refusing = request }
+      .disabled(answering)
+  }
+
+  private var signButton: some View {
+    CapsuleButton(
+      title: Round.signTitle(PhoneKey.biometry), symbol: symbol, prominent: true, action: sign)
+  }
+
+  private var symbol: String { PhoneKey.biometry.symbol }
+
+  /// Whether an answer to this round is on its way.
+  private var answering: Bool { requests.sending.contains(request.id) }
+
+  /// Signs the round's statement, which is the effect's approval like any
+  /// other request's. The inbox closes this screen once the round leaves it.
+  private func sign() {
+    Task {
+      do {
+        try await requests.approve(request)
+      } catch  where PhoneKey.isCancel(error) {
+      } catch {
+        failure = error.localizedDescription
+      }
+    }
+  }
+}
+
+/// One item: its kind and place, its line with the labels in bold, and the
+/// board, path, digest and question behind Details.
+struct ItemCard: View {
+  let item: Round.Item
+  @State private var details = false
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      Text(item.kind.uppercased())
+        .font(.caption.weight(.semibold))
+        .kerning(0.2)
+        .foregroundStyle(Palette.secondary)
+      Text(line).font(.system(size: 16)).foregroundStyle(Palette.text).textSelection(.enabled)
+      Button {
+        withAnimation { details.toggle() }
+      } label: {
+        HStack(spacing: 4) {
+          Text("Details")
+          Image(systemName: "chevron.right").rotationEffect(.degrees(details ? 90 : 0))
+        }
+        .font(.subheadline)
+        .foregroundStyle(Palette.action)
+      }
+      .buttonStyle(.plain)
+      if details {
+        VStack(alignment: .leading, spacing: 6) {
+          detail("Board", item.board)
+          detail("Path", item.path)
+          detail("Digest", item.digest)
+          detail("Question", item.question)
+        }
+      }
+    }
+    .padding(16)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .background(Palette.row, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+  }
+
+  /// The line exactly as signed, with each label in bold.
+  private var line: AttributedString {
+    item.parts.reduce(into: AttributedString()) { text, part in
+      var run = AttributedString(part.text)
+      if part.isLabel { run.font = .system(size: 16, weight: .semibold) }
+      text += run
+    }
+  }
+
+  @ViewBuilder private func detail(_ name: String, _ value: String?) -> some View {
+    if let value {
+      VStack(alignment: .leading, spacing: 1) {
+        Text(name).font(.caption).foregroundStyle(Palette.secondary)
+        Text(value).font(.footnote.monospaced()).textSelection(.enabled)
+      }
+    }
+  }
+}
+
+/// A capsule button with a symbol and a title: white with a shadow, or blue
+/// and filling its space when prominent.
+struct CapsuleButton: View {
+  let title: String
+  let symbol: String
+  var prominent = false
+  let action: () -> Void
+  @Environment(\.isEnabled) private var enabled
+
+  var body: some View {
+    Button(action: action) {
+      HStack(spacing: 6) {
+        Image(systemName: symbol)
+        Text(title)
+      }
+      .font(.system(size: 17, weight: .semibold))
+      .foregroundStyle(prominent ? Color.white : Color.primary)
+      .padding(.horizontal, 18)
+      .frame(minHeight: 48)
+      .frame(maxWidth: prominent ? .infinity : nil)
+      .background(
+        Capsule().fill(prominent ? Palette.action : Palette.row)
+          .shadow(color: .black.opacity(0.14), radius: 3, y: 1)
+      )
+      .opacity(enabled ? 1 : 0.4)
+    }
+    .buttonStyle(.plain)
+  }
+}
+
+#Preview("Round") {
+  NavigationStack {
+    RoundView(request: PreviewRequests.round, requests: PhoneRequests(preview: []))
+  }
+}
+#Preview("Unreadable round") {
+  NavigationStack {
+    RoundView(request: PreviewRequests.unreadableRound, requests: PhoneRequests(preview: []))
+  }
+}

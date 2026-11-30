@@ -5,7 +5,8 @@
 // signed-off "Questions from agents" design adds a Questions section above
 // Requests. The tabletop pose puts the Boards list on the lower half. In a
 // regular width in landscape, as on the open Duo, an open request's thread or
-// an open question sits on the trailing half beside the list.
+// an open question sits on the trailing half beside the list. A round opens
+// on its own screen in place of a request's thread.
 import Requests
 import SwiftUI
 
@@ -123,7 +124,9 @@ struct InboxView: View {
       .frame(width: width / 2)
       Divider()
       NavigationStack {
-        if let request = requests.request(id) {
+        if let request = requests.request(id), request.isRound {
+          RoundView(request: request, requests: requests, back: { path = [] })
+        } else if let request = requests.request(id) {
           RequestView(request: request, requests: requests, back: { path = [] })
         } else if let question = requests.question(id) {
           QuestionView(question: question, requests: requests, back: { path = [] })
@@ -143,7 +146,9 @@ struct InboxView: View {
       .navigationBarTitleDisplayMode(mode)
       .overlay(alignment: .bottom) { sentBanner }
       .navigationDestination(for: String.self) { id in
-        if let request = requests.request(id) {
+        if let request = requests.request(id), request.isRound {
+          RoundView(request: request, requests: requests)
+        } else if let request = requests.request(id) {
           RequestView(request: request, requests: requests)
         } else if let question = requests.question(id) {
           QuestionView(question: question, requests: requests)

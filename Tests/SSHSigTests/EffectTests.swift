@@ -29,6 +29,15 @@ final class EffectTests: XCTestCase {
     }
   }
 
+  /// A round adds no statement layout: the phone signs a `changes.round`
+  /// effect with the same `Effect.approval` as any other, and Board's
+  /// `Effect::approval` at crumbkit/board 6827bb87 printed `round.statement`.
+  func testARoundsStatementEqualsWhatBoardPrintedForIt() throws {
+    let effect = try Effect(json: fixture("round.effect.json"))
+    XCTAssertEqual(effect.op, "changes.round")
+    XCTAssertEqual(Data(effect.approval.utf8), try fixture("round.statement"))
+  }
+
   func testTheIdIsTheOneTheStatementNames() throws {
     let effect = try Effect(json: fixture("task.effect.json"))
     XCTAssertEqual(effect.id, "671565ce1902c3e397748d41fede8ae615dc7d3b349c41ebd7e4be5fa8650a72")
