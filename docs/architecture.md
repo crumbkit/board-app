@@ -10,7 +10,8 @@
 - `Pairing`: the pairing code, scopes, and the writer and reader of the
   allowed signers files. Pure logic, shared by both apps, tested with
   `ssh-keygen`.
-- `Requests`: how the phone words a pending effect, orders the inbox,
+- `Requests`: how the phone words a pending effect, reads a round of
+  answers and decisions and marks each line's labels, orders the inbox,
   counts each board, diffs a put line by line or field by field, reads a
   request's thread of versions and replies, encodes a reply, and reads the
   answers Board recorded, and reads and answers agents' questions
@@ -28,9 +29,14 @@
 
 - `Apps/iOS`: the iPhone and iPad app. It pairs with the Mac; once paired,
   it opens on the inbox: agents' questions above requests. A request opens
-  as a thread of its versions and replies; a question opens as its options
-  and a note. On the open iPhone Duo in landscape, either sits beside the
-  list. A half-folded iPhone Duo shows the inbox's tabletop layout.
+  as a thread of its versions and replies; a round of answers and decisions,
+  or a plan approval, opens on its own sign screen with no reply field, each
+  line or the content escaped as the signed statement shows it; a question
+  opens as its options and a note. On the open iPhone Duo in landscape, any
+  of them sits beside the list. A half-folded iPhone Duo shows the inbox's
+  tabletop layout, and an open round puts its lines above the fold and its
+  buttons below. On the Duo's outer display a round's buttons sit in a side
+  strip.
 - `Apps/macOS`: the Mac app. Its window lists what waits, what was
   answered and the paired iPhones, and opens pairing as a sheet
   ([window](window.md)). It offers to install the Board release it

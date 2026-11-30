@@ -38,6 +38,16 @@ answers and replies back.
 - The phone shows a thread once, by its latest version, when that version is
   shared too. Only the latest version can be approved, and the phone signs it
   from the `Request`'s own effect bytes, never from the thread.
+- A pending `changes.round` reaches the phone like any other effect. The
+  phone reads it as a round (`Round`) when its record is exactly
+  `{"round": [...]}` with at least one item and a string `line` in each, and
+  shows each line whole on its own screen (`RoundView`), escaped as the
+  signed statement shows it. A plan approval (`changes.approve`) opens on the
+  same screen, with its record and Approve in place of the lines and Sign.
+  Any other action that shows a record or text keeps its thread and shows
+  the content there. A round whose
+  record is not such a list shows that Board.app cannot read its lines, and
+  Sign stays off. Signing a round sends the same `Answer` as any approval.
 - The phone shows a request only when its effect hashes to the record's
   name, and the old version only when it hashes to the blob the effect names. It writes `Answer`, named `answer-<id>`: approve with the armored
   signature, or refuse with an optional reason.

@@ -5,7 +5,8 @@
 // signed-off "Questions from agents" design adds a Questions section above
 // Requests. The tabletop pose puts the Boards list on the lower half. In a
 // regular width in landscape, as on the open Duo, an open request's thread or
-// an open question sits on the trailing half beside the list.
+// an open question sits on the trailing half beside the list. A round opens
+// on its own screen in place of a request's thread.
 import Requests
 import SwiftUI
 
@@ -110,20 +111,32 @@ struct InboxView: View {
   }
 
   /// The list on the leading half and the open request's thread or the open
-  /// question on the trailing half, with its side strip.
+  /// question on the trailing half, with its side strip. Beside a round or a
+  /// plan approval, as the round design draws it, the list is narrower,
+  /// headed Inbox with the board choice as a control in its bar, has no
+  /// section headings and lists the open request first.
   private func beside(_ id: String, width: CGFloat) -> some View {
-    HStack(spacing: 0) {
+    let alone = requests.request(id)?.opensAlone ?? false
+    return HStack(spacing: 0) {
       NavigationStack {
         RequestList(
           requests: requests, shown: shown, questions: shownQuestions, refusing: $refusing,
-          selected: id, select: { path = [$0] }
+          selected: id, select: { path = [$0] }, flat: alone
         )
-        .navigationTitle(title)
+        .navigationTitle(alone ? "Inbox" : title)
+        .navigationBarTitleDisplayMode(alone ? .inline : .automatic)
+        .toolbar {
+          if alone {
+            ToolbarItem(placement: .topBarTrailing) { boardMenu }
+          }
+        }
       }
-      .frame(width: width / 2)
+      .frame(width: alone ? 280 : width / 2)
       Divider()
       NavigationStack {
-        if let request = requests.request(id) {
+        if let request = requests.request(id), request.opensAlone {
+          RoundView(request: request, requests: requests, back: { path = [] })
+        } else if let request = requests.request(id) {
           RequestView(request: request, requests: requests, back: { path = [] })
         } else if let question = requests.question(id) {
           QuestionView(question: question, requests: requests, back: { path = [] })
@@ -132,6 +145,20 @@ struct InboxView: View {
       .id(id)
     }
     .overlay(alignment: .bottom) { sentBanner }
+  }
+
+  /// The board the list shows, as a menu: "All boards" or a board's name.
+  private var boardMenu: some View {
+    Menu {
+      Picker("Board", selection: $choice) {
+        Text("All boards").tag(BoardChoice?.some(.all))
+        ForEach(requests.inbox.boards, id: \.name) { board in
+          Text(board.name).tag(BoardChoice?.some(.board(board.name)))
+        }
+      }
+    } label: {
+      Text(board ?? "All boards")
+    }
   }
 
   private func stack(_ mode: NavigationBarItem.TitleDisplayMode) -> some View {
@@ -143,7 +170,9 @@ struct InboxView: View {
       .navigationBarTitleDisplayMode(mode)
       .overlay(alignment: .bottom) { sentBanner }
       .navigationDestination(for: String.self) { id in
-        if let request = requests.request(id) {
+        if let request = requests.request(id), request.opensAlone {
+          RoundView(request: request, requests: requests)
+        } else if let request = requests.request(id) {
           RequestView(request: request, requests: requests)
         } else if let question = requests.question(id) {
           QuestionView(question: question, requests: requests)
@@ -195,13 +224,21 @@ struct RequestList: View {
   var selected: String?
   /// Opens a request or question beside the list instead of pushing it.
   var select: ((String) -> Void)?
+  /// The round design's list beside an open round or plan approval: no
+  /// section headings, the open request first, then the other requests and
+  /// the questions.
+  var flat = false
 
   var body: some View {
     TimelineView(.periodic(from: .now, by: 30)) { context in
       let stale = requests.isOutOfDate(now: context.date)
-      List {
-        if !questions.isEmpty {
-          Section {
+      ScrollViewReader { proxy in
+        List {
+          if flat {
+            let open = shown.filter { $0.id == selected }
+            ForEach(open + shown.filter { $0.id != selected }) { request in
+              requestRow(request, now: context.date)
+            }
             ForEach(questions) { question in
               link(
                 question.id,
@@ -209,51 +246,68 @@ struct RequestList: View {
                   question: question, sending: requests.answering.contains(question.id),
                   now: context.date))
             }
-          } header: {
-            header("Questions · \(questions.count)", stale: stale, first: true)
-          } footer: {
-            if stale && shown.isEmpty { staleFooter }
-          }
-        }
-        if !shown.isEmpty {
-          Section {
-            ForEach(shown) { request in
-              let row = RequestRow(
-                request: request, versions: requests.thread(for: request).versions.count,
-                now: context.date)
-              link(request.id, row)
-                .swipeActions(edge: .trailing) {
-                  // Not a destructive role, which would remove the row before the
-                  // alert asks.
-                  Button {
-                    refusing = request
-                  } label: {
-                    Label("Refuse", systemImage: "xmark")
-                  }
-                  .tint(.red)
-                  .disabled(requests.sending.contains(request.id))
-                }
+          } else if !questions.isEmpty {
+            Section {
+              ForEach(questions) { question in
+                link(
+                  question.id,
+                  QuestionRow(
+                    question: question, sending: requests.answering.contains(question.id),
+                    now: context.date))
+              }
+            } header: {
+              header("Questions · \(questions.count)", stale: stale, first: true)
+            } footer: {
+              if stale && shown.isEmpty { staleFooter }
             }
-          } header: {
-            header("Requests · \(shown.count)", stale: stale, first: questions.isEmpty)
-          } footer: {
-            if stale { staleFooter }
+          }
+          if !flat && !shown.isEmpty {
+            Section {
+              ForEach(shown) { request in requestRow(request, now: context.date) }
+            } header: {
+              header("Requests · \(shown.count)", stale: stale, first: questions.isEmpty)
+            } footer: {
+              if stale { staleFooter }
+            }
           }
         }
-      }
-      .listStyle(.plain)
-      .overlay {
-        if shown.isEmpty && questions.isEmpty {
-          ContentUnavailableView(
-            "Nothing Waiting", systemImage: "tray",
-            description: Text(
-              "When an agent asks you a question, or a plugin asks before it acts, it appears here."
-            ))
+        .listStyle(.plain)
+        .overlay {
+          if shown.isEmpty && questions.isEmpty {
+            ContentUnavailableView(
+              "Nothing Waiting", systemImage: "tray",
+              description: Text(
+                "When an agent asks you a question, or a plugin asks before it acts, it appears here."
+              ))
+          }
         }
+        .subtitle(subtitle(stale: stale))
+        // The row open beside the list starts in view; the flat list puts it
+        // first.
+        .onAppear { if !flat, let selected { proxy.scrollTo(selected, anchor: .center) } }
       }
-      .subtitle(subtitle(stale: stale))
     }
     .refreshable { await requests.refresh() }
+  }
+
+  /// A request's row, with Refuse as its swipe action.
+  private func requestRow(_ request: Request, now: Date) -> some View {
+    link(
+      request.id,
+      RequestRow(
+        request: request, versions: requests.thread(for: request).versions.count, now: now)
+    )
+    .swipeActions(edge: .trailing) {
+      // Not a destructive role, which would remove the row before the alert
+      // asks.
+      Button {
+        refusing = request
+      } label: {
+        Label("Refuse", systemImage: "xmark")
+      }
+      .tint(.red)
+      .disabled(requests.sending.contains(request.id))
+    }
   }
 
   /// A row that opens beside the list, or pushes its screen.
