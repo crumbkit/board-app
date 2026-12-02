@@ -7,6 +7,7 @@ The map. Each doc describes what is built; "Not built" lines say what is not.
 - [Signing](docs/signing.md): what is signed, who owns the bytes, the firewall and the vectors.
 - [Sync](docs/sync.md): how the phone and the Mac meet in iCloud.
   - [Requests](docs/sync-requests.md): the records that carry requests, answers and replies.
+    - [Answers](docs/sync-answers.md): when the Mac hands an answer to Board, and when it deletes it.
   - [Questions](docs/sync-questions.md): the records that carry agents' questions, answers and refusals.
 - [Devices](docs/devices.md): pairing, revoking and a lost device.
 - [Board window](docs/window.md): the Mac window, what it shows, and the relay that runs while the app does.

@@ -13,7 +13,8 @@ answers and replies back.
   file written there without a commit, such as a reply put in by hand,
   reaches the phone only with the next commit. A read that misses an effect
   whose `git show` failed, or a thread that neither Board call gave, does
-  not count as a read that worked, so the next pass reads again; a Board
+  not count as a read that worked, so the next pass reads again. A missed
+  effect keeps its `Request` ([answers](sync-answers.md#a-read-with-a-gap)); a Board
   without the requests plugin therefore reads on every pass. The effect's
   own board, when it is not the personal board, does not move the personal
   board's HEAD, so its name, the old version and the blob at the path now
@@ -63,9 +64,8 @@ answers and replies back.
   `sha256:<effect id>`, then deletes it, whether or not Board took it. That
   record needs a Board with crumbkit/board#117 or later. A reply approves and
   refuses nothing.
-- The Mac runs `board --personal answer <id> approve --signature -` or
-  `refuse --reason=…`, then deletes the answer and the request. When Board
-  refuses the answer, or its request is no longer pending, the Mac deletes the
-  answer alone.
+- The Mac hands each answer to `board --personal answer` and deletes it only
+  once Board recorded it, refused it for good, or its effect is no longer
+  pending. [Answers](sync-answers.md) has the rules.
 
 Not built: push notifications.
