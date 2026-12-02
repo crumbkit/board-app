@@ -93,4 +93,32 @@ final class RequestAnswerTests: XCTestCase {
       XCTAssertEqual(try RequestAnswer(name: answer.name, fields: answer.fields), answer)
     }
   }
+
+  // MARK: Answers the phone sent
+
+  /// Proves a request the phone answered stays hidden while the zone still
+  /// holds its answer, and while a read that started before the save cannot
+  /// see the answer yet.
+  func testAnAnsweredRequestStaysHiddenWhileItsAnswerWaits() {
+    var sent = SentAnswers()
+    sent.sent(Self.id, afterRead: 3)
+    XCTAssertTrue(sent.hides(Self.id))
+    sent.apply(read: 3, answerRecords: [])
+    XCTAssertTrue(sent.hides(Self.id))
+    sent.apply(read: 4, answerRecords: [Self.name])
+    XCTAssertTrue(sent.hides(Self.id))
+    XCTAssertFalse(sent.hides("other"))
+  }
+
+  /// Proves the twin: once a read that started after the save holds no
+  /// `answer-<id>` record, because the Mac deleted the answer after a final
+  /// refusal or as malformed, the phone shows the request again.
+  func testAnAnsweredRequestIsShownAgainOnceItsAnswerIsDeleted() {
+    var sent = SentAnswers()
+    sent.sent(Self.id, afterRead: 3)
+    sent.sent("other", afterRead: 3)
+    sent.apply(read: 4, answerRecords: ["answer-other"])
+    XCTAssertFalse(sent.hides(Self.id))
+    XCTAssertTrue(sent.hides("other"))
+  }
 }

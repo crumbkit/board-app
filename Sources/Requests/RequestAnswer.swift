@@ -85,3 +85,27 @@ public struct RequestAnswer: Sendable, Equatable {
     return signature
   }
 }
+
+/// The requests the phone answered and hides from its inbox. Each id keeps
+/// the number of the last inbox read that started before its answer was
+/// saved, since that read cannot show the answer. Once a read that started
+/// later holds no `answer-<id>` record, the Mac has deleted the answer: it
+/// recorded it and deleted the request too, or it deleted the answer alone
+/// after a final refusal or as malformed, and the phone shows the request
+/// again (docs/sync-answers.md).
+public struct SentAnswers: Sendable {
+  private var sent: [String: Int] = [:]
+
+  public init() {}
+
+  /// Hides the request `id`, answered after inbox read number `read` started.
+  public mutating func sent(_ id: String, afterRead read: Int) { sent[id] = read }
+
+  public func hides(_ id: String) -> Bool { sent[id] != nil }
+
+  /// Applies inbox read number `read`, which found the `Answer` records named
+  /// in `answerRecords`.
+  public mutating func apply(read: Int, answerRecords: Set<String>) {
+    sent = sent.filter { id, after in read <= after || answerRecords.contains("answer-" + id) }
+  }
+}

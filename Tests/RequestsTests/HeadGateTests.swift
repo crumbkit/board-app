@@ -139,4 +139,25 @@ final class HeadGateTests: XCTestCase {
     XCTAssertEqual(merged.standing(of: "two"), .notPending)
     XCTAssertEqual(merged.standing(of: "one"), .pending)
   }
+
+  /// Proves a held effect's Request record is kept: `share` deletes no
+  /// record the read missed.
+  func testAHeldEffectKeepsItsRequestRecord() {
+    var read = BoardRead<Int>()
+    read.add("one", 1)
+    read.miss(effect: "two")
+    let merged = read.merged(with: nil)
+    XCTAssertTrue(merged.keeps("one"))
+    XCTAssertTrue(merged.keeps("two"))
+  }
+
+  /// Proves the twin: a record that a read with no gap for it does not list
+  /// is not kept, so `share` deletes it.
+  func testARecordAbsentFromACleanReadIsNotKept() {
+    var read = BoardRead<Int>()
+    read.add("one", 1)
+    let merged = read.merged(with: ["two": 2])
+    XCTAssertFalse(merged.keeps("two"))
+    XCTAssertTrue(merged.keeps("one"))
+  }
 }

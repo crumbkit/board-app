@@ -192,6 +192,91 @@ final class AnswerDeliveryTests: XCTestCase {
     XCTAssertEqual(runs, 0)
   }
 
+  // MARK: Whole passes
+
+  /// Runs one pass the way the relay does and returns what it did, in order.
+  func pass(
+    _ answers: [RequestAnswer], malformed: [RequestAnswer.Malformed] = [],
+    standing: @escaping (String) -> AnswerDelivery.Standing = { _ in .pending },
+    result: AnswerDelivery.RunResult = .exited
+  ) async throws -> [String] {
+    var events: [String] = []
+    try await AnswerDelivery.pass(
+      answers, malformed: malformed, standing: standing,
+      run: { arguments, _ in
+        events.append("run \(arguments[2])")
+        return result
+      },
+      delete: { events.append("delete \($0.name)") },
+      finish: { id, action in events.append("finish \(id) \(action)") },
+      stepped: { step, id in events.append("step \(id) \(step.action)") })
+    return events
+  }
+
+  /// Proves a pass deletes each malformed record without running Board for
+  /// it, then runs Board for the well-formed answer and only then finishes it.
+  func testAPassDeletesMalformedRecordsAndFinishesAfterBoard() async throws {
+    let bad: RequestAnswer.Malformed
+    do {
+      _ = try RequestAnswer(name: "answer-bad", fields: ["effect": "bad", "answer": "approve"])
+      return XCTFail("an approval with no signature parsed")
+    } catch { bad = error }
+    let events = try await pass([try approval()], malformed: [bad])
+    XCTAssertEqual(
+      events,
+      [
+        "delete answer-bad", "run \(Self.id)", "step \(Self.id) finishBoth",
+        "finish \(Self.id) finishBoth",
+      ])
+  }
+
+  /// Proves a pass classes Board's result before it deletes anything: a
+  /// transient failure finishes with keep, which deletes nothing.
+  func testAPassKeepsAnAnswerBoardDidNotTake() async throws {
+    let events = try await pass([try approval()], result: refused("board::put::locked"))
+    XCTAssertEqual(
+      events, ["run \(Self.id)", "step \(Self.id) keep", "finish \(Self.id) keep"])
+  }
+
+  /// Proves a pass runs no Board for a held answer or one whose effect is no
+  /// longer pending, and deletes only the second.
+  func testAPassRunsNoBoardForAHeldOrGoneEffect() async throws {
+    let gone = RequestAnswer(id: "gone", choice: .refuse(reason: nil))
+    let events = try await pass(
+      [try approval(), gone], standing: { $0 == Self.id ? .held : .notPending })
+    XCTAssertEqual(
+      events,
+      [
+        "step \(Self.id) keep", "finish \(Self.id) keep", "step gone deleteAnswer",
+        "finish gone deleteAnswer",
+      ])
+  }
+
+  /// Proves crash point 4: `board answer` times out after Board committed,
+  /// so the first pass keeps the answer, and the retry that Board refuses
+  /// with `board::settings::not_found` deletes the answer alone.
+  func testATimeoutAfterACommitEndsWithTheRetryRefused() async throws {
+    let answer = try approval()
+    let timeout = AnswerDelivery.RunResult.failed(stdout: Data(), message: "board: timed out")
+    let first = try await pass([answer], result: timeout)
+    XCTAssertEqual(first.last, "finish \(Self.id) keep")
+    let second = try await pass([answer], result: refused("board::settings::not_found"))
+    XCTAssertEqual(
+      second,
+      ["run \(Self.id)", "step \(Self.id) deleteAnswer", "finish \(Self.id) deleteAnswer"])
+  }
+
+  /// Proves the twin of crash point 4: when the next read no longer lists the
+  /// effect, the retry deletes the answer without running Board.
+  func testATimeoutAfterACommitEndsWithTheEffectGone() async throws {
+    let answer = try approval()
+    let timeout = AnswerDelivery.RunResult.failed(stdout: Data(), message: "board: timed out")
+    _ = try await pass([answer], result: timeout)
+    let second = try await pass([answer], standing: { _ in .notPending })
+    XCTAssertEqual(
+      second, ["step \(Self.id) deleteAnswer", "finish \(Self.id) deleteAnswer"])
+  }
+
   // MARK: Logging
 
   /// Proves a transient failure is logged when it starts and when its code

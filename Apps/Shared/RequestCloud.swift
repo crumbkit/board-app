@@ -91,15 +91,13 @@ struct RequestCloud: Sendable {
     }
   }
 
-  /// Makes the zone hold exactly `requests`, by effect id, and stamps the time.
-  /// A `held` request, one the Mac's read missed, keeps its record as it is.
+  /// Makes the zone hold exactly the read's requests, by effect id, and stamps
+  /// the time. A held request, one the Mac's read missed, keeps its record.
   /// A request whose current blob is unchanged is not saved again. The effect
   /// and prior blob travel as assets, since a record holds at most 1 MB.
   /// Returns when the zone first held each request: its record's creation
   /// time, or `now` for a request new to the zone.
-  func share(_ requests: [String: SharedRequest], held: Set<String> = [], now: Date = Date())
-    async throws -> [String: Date]
-  {
+  func share(_ read: PendingRead<SharedRequest>, now: Date) async throws -> [String: Date] {
     let existing = try await all()
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -111,7 +109,7 @@ struct RequestCloud: Sendable {
       return CKAsset(fileURL: file)
     }
     var saving: [CKRecord] = []
-    for (id, request) in requests {
+    for (id, request) in read.items {
       let threadBlob = request.thread.map(gitBlobID)
       if let record = existing[id], record["current"] as? String == request.current,
         record["threadBlob"] as? String == threadBlob
@@ -133,9 +131,9 @@ struct RequestCloud: Sendable {
     shared["at"] = now
     saving.append(shared)
     let stale = existing.values.filter { $0.recordType == "Request" }
-      .map(\.recordID).filter { requests[$0.recordName] == nil && !held.contains($0.recordName) }
+      .map(\.recordID).filter { !read.keeps($0.recordName) }
     try await modify(saving: saving, deleting: stale)
-    return requests.keys.reduce(into: [:]) { created, id in
+    return read.items.keys.reduce(into: [:]) { created, id in
       created[id] = existing[id]?.creationDate ?? now
     }
   }
@@ -180,14 +178,16 @@ struct RequestCloud: Sendable {
     return (requests(in: records), shared(in: records))
   }
 
-  /// The requests, questions and refusals from one read of the zone.
+  /// The requests, questions, refusals and `Answer` names from one zone read.
   func inbox() async throws -> (
     requests: [String: SharedRequest], shared: Date?, questions: [Question],
-    refusals: [QuestionRefused]
+    refusals: [QuestionRefused], answers: Set<String>
   ) {
     let records = try await all()
+    let answers = records.values.filter { $0.recordType == "Answer" }.map(\.recordID.recordName)
     return (
-      requests(in: records), shared(in: records), questions(in: records), refusals(in: records)
+      requests(in: records), shared(in: records), questions(in: records), refusals(in: records),
+      Set(answers)
     )
   }
 

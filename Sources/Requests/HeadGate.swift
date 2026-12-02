@@ -87,6 +87,10 @@ public struct PendingRead<Item: Sendable>: Sendable {
     self.held = held
   }
 
+  /// Whether the zone keeps the Request record named `id`: its effect is
+  /// pending or held. `share` deletes every other Request record.
+  public func keeps(_ id: String) -> Bool { items[id] != nil || held.contains(id) }
+
   public func standing(of id: String) -> AnswerDelivery.Standing {
     if items[id] != nil { return .pending }
     return held.contains(id) ? .held : .notPending

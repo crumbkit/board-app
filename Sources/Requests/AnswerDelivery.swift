@@ -125,6 +125,26 @@ public enum AnswerDelivery {
       return .delivered(classify(await run(command.arguments, command.input)))
     }
   }
+
+  /// One pass over the phone's answers, as the relay runs it. It deletes
+  /// each malformed record unrun, then for each answer decides its step,
+  /// reports it, and only then deletes the records the step names. A delete
+  /// that throws ends the pass; the answers left are tried on the next one.
+  public static func pass(
+    _ answers: [RequestAnswer], malformed: [RequestAnswer.Malformed],
+    standing: (String) -> Standing,
+    run: (_ arguments: [String], _ input: Data?) async -> RunResult,
+    delete: (RequestAnswer.Malformed) async throws -> Void,
+    finish: (_ id: String, _ action: Action) async throws -> Void,
+    stepped: (_ step: Step, _ id: String) -> Void
+  ) async throws {
+    for record in malformed { try await delete(record) }
+    for answer in answers {
+      let step = await step(answer, standing: standing(answer.id), run: run)
+      stepped(step, answer.id)
+      try await finish(answer.id, step.action)
+    }
+  }
 }
 
 /// Which answers' transient failures the relay has logged, so it logs one

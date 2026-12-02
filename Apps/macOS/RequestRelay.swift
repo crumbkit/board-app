@@ -103,21 +103,18 @@ final class RequestRelay {
         prepared = true
       }
       let now = Date()
-      sharedSince = try await cloud.share(read.items, held: read.held, now: now)
+      sharedSince = try await cloud.share(read, now: now)
       lastShared = now
       cloudProblem = nil
       let (answers, malformed) = try await cloud.answers()
-      for record in malformed {
-        log("Deleted the answer \(record.name), because \(record.reason)")
-        try await cloud.delete(record)
-      }
-      for answer in answers {
-        let step = await AnswerDelivery.step(answer, standing: read.standing(of: answer.id)) {
-          await self.runBoard($0, $1)
-        }
-        if let line = transient.line(for: step, id: answer.id) { log(line) }
-        try await cloud.finish(answer.id, step.action)
-      }
+      try await AnswerDelivery.pass(
+        answers, malformed: malformed, standing: read.standing(of:),
+        run: { await self.runBoard($0, $1) },
+        delete: {
+          self.log("Deleted the answer \($0.name), because \($0.reason)")
+          try await self.cloud.delete($0)
+        }, finish: { try await self.cloud.finish($0, $1) },
+        stepped: { if let line = self.transient.line(for: $0, id: $1) { self.log(line) } })
       // A reply Board could not take stays in iCloud and is tried again.
       for reply in try await cloud.replies() where await put(reply) {
         try await cloud.finish(reply)

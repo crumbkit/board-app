@@ -22,7 +22,9 @@ the reason. The owner answers again on the phone.
 
 ## Delivery
 
-`AnswerDelivery.step` (Sources/Requests/AnswerDelivery.swift) decides each
+`AnswerDelivery.pass` (Sources/Requests/AnswerDelivery.swift) deletes the
+malformed records, then for each answer calls `AnswerDelivery.step` and
+deletes what the step names only after it returns. `step` decides each
 answer from where its effect stands in this pass's read:
 
 - Pending: the Mac runs `board --personal answer <id> approve --signature -
@@ -39,6 +41,12 @@ answer from where its effect stands in this pass's read:
 | exit 0 | recorded | the answer and the request |
 | `board::settings::not_found`, `board::settings::unsigned`, `board::cli::usage`, `board::json::too_large` | final | the answer alone; the phone shows the request again |
 | anything else: a timeout, `board::put::locked`, output that is not a `board/failure/v1`, an unlisted code | transient | nothing; the next pass tries again |
+
+The phone hides a request it answered (`SentAnswers`, in
+Sources/Requests/RequestAnswer.swift) until a read of the zone that started
+after the answer was saved holds no `answer-<id>` record. The request then
+shows again if its `Request` record is still there, as it is after a final
+refusal or a deleted malformed answer.
 
 The Mac logs a final refusal with its code. It logs a transient failure
 when it starts and when its code changes, not on every pass
