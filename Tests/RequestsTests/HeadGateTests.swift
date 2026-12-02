@@ -160,4 +160,45 @@ final class HeadGateTests: XCTestCase {
     XCTAssertFalse(merged.keeps("two"))
     XCTAssertTrue(merged.keeps("one"))
   }
+
+  // MARK: Effect files
+
+  /// Proves an effect file whose bytes could not be parsed is missed under
+  /// the id its name claims, so an answer to that id is held, not deleted
+  /// unrun as not pending.
+  func testAnEffectFileThatCannotBeParsedIsHeld() {
+    var read = BoardRead<Int>()
+    XCTAssertFalse(read.check(effectFile: "effects/pending/two.json", id: nil))
+    XCTAssertEqual(read.missedEffects, ["two"])
+    XCTAssertEqual(read.gaps, ["effects/pending/two.json"])
+    XCTAssertEqual(read.merged(with: nil).standing(of: "two"), .held)
+  }
+
+  /// Proves an effect file whose name is not its effect's id is missed under
+  /// the id its name claims, and is not listed under either id.
+  func testAnEffectFileNamedForAnotherIdIsHeld() {
+    var read = BoardRead<Int>()
+    XCTAssertFalse(read.check(effectFile: "effects/pending/two.json", id: "three"))
+    XCTAssertEqual(read.missedEffects, ["two"])
+    let merged = read.merged(with: nil)
+    XCTAssertEqual(merged.standing(of: "two"), .held)
+    XCTAssertEqual(merged.standing(of: "three"), .notPending)
+  }
+
+  /// Proves the twin: a file named by the id its bytes hash to is admitted,
+  /// and the read records no gap for it.
+  func testAnEffectFileNamedForItsIdIsAdmitted() {
+    var read = BoardRead<Int>()
+    XCTAssertTrue(read.check(effectFile: "effects/pending/two.json", id: "two"))
+    XCTAssertEqual(read.missedEffects, [])
+    XCTAssertEqual(read.gaps, [])
+  }
+
+  /// Proves a file `git show` could not read is missed under its name's id.
+  func testAnUnreadEffectFileIsMissedUnderItsName() {
+    var read = BoardRead<Int>()
+    read.miss(effectFile: "effects/pending/two.json")
+    XCTAssertEqual(read.missedEffects, ["two"])
+    XCTAssertEqual(read.gaps, ["effects/pending/two.json"])
+  }
 }

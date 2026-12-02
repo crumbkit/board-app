@@ -38,7 +38,7 @@ answer from where its effect stands in this pass's read:
 
 | Result | Class | The Mac deletes |
 | --- | --- | --- |
-| exit 0 | recorded | the answer and the request |
+| exit 0 | recorded | the request, then the answer once that delete worked |
 | `board::settings::not_found`, `board::settings::unsigned`, `board::cli::usage`, `board::json::too_large` | final | the answer alone; the phone shows the request again |
 | anything else: a timeout, `board::put::locked`, output that is not a `board/failure/v1`, an unlisted code | transient | nothing; the next pass tries again |
 
@@ -61,7 +61,19 @@ does not stand for the full list. `BoardRead.merged(with:)` carries each
 missed id's request from the last read that worked into this pass. A
 missed id that no earlier read had is held for the pass: `share` keeps its
 `Request` record and its answer is neither delivered nor deleted. The next
-read that includes the effect delivers the answer.
+read that includes the effect delivers the answer. A file that `git show`
+reads but `Effect` cannot parse, or whose name is not its effect's id, is
+missed the same way under the id its name claims (`BoardRead.check`), so
+its answer is held until the file is fixed or leaves `effects/pending/`.
+
+## Known limit: an unsigned refusal
+
+Board refuses with `board::settings::unsigned` both when the signature is
+wrong and when the Mac cannot check signatures, because the settings name
+no allowed signers file or the verifier fails. The Mac cannot tell the two
+apart, so it treats both as final. A setup problem on the Mac therefore
+deletes a valid signed approval, and the owner must approve again on the
+phone once the setup is fixed.
 
 ## Crash points
 

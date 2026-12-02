@@ -57,6 +57,19 @@ public enum AnswerDelivery {
     case deleteAnswer
     /// Neither; the next pass tries again.
     case keep
+
+    /// The names of the records to delete for the effect `id`, one list per
+    /// CloudKit call, in order. Each call runs only after the one before it
+    /// worked. The request goes before its answer, so a phone read between
+    /// the two calls never finds the answer gone and the request still
+    /// there, which would show a request Board already recorded.
+    public func deletions(of id: String) -> [[String]] {
+      switch self {
+      case .finishBoth: [[id], ["answer-" + id]]
+      case .deleteAnswer: [["answer-" + id]]
+      case .keep: []
+      }
+    }
   }
 
   /// What one pass did with one answer.

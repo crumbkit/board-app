@@ -153,17 +153,15 @@ struct RequestCloud: Sendable {
     return (answers, malformed)
   }
 
-  /// Removes the records `action` names. Deleting the answer when its
+  /// Removes the records `action` names, in the calls and order
+  /// `Action.deletions(of:)` gives: the request before its answer, and the
+  /// answer only once the request delete worked. Deleting the answer when its
   /// request is gone means an old answer never reaches a later request with
   /// the same id.
   func finish(_ id: String, _ action: AnswerDelivery.Action) async throws {
-    let ids: [CKRecord.ID]
-    switch action {
-    case .finishBoth: ids = [name(id), name("answer-" + id)]
-    case .deleteAnswer: ids = [name("answer-" + id)]
-    case .keep: return
+    for names in action.deletions(of: id) {
+      try await modify(saving: [], deleting: names.map(name))
     }
-    try await modify(saving: [], deleting: ids)
   }
 
   func delete(_ malformed: RequestAnswer.Malformed) async throws {

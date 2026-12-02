@@ -170,8 +170,8 @@ final class RequestRelay {
   }
 
   /// The committed files under `effects/pending/`, by the id each hashes to.
-  /// A file whose name is not its effect's id is left out. A file `git show`
-  /// could not read, a missed effect, and a request with no thread are gaps;
+  /// A file `git show` could not read or Effect could not parse, a file whose
+  /// name is not its effect's id, and a request with no thread are gaps;
   /// so a Board without the requests plugin reads on every pass, as before.
   private func pendingRequests() async throws -> BoardRead<SharedRequest> {
     let root = try PersonalBoard.root()
@@ -180,13 +180,14 @@ final class RequestRelay {
     var read = BoardRead<SharedRequest>()
     var effects: [(file: String, bytes: Data, effect: Effect)] = []
     for file in names.split(separator: "\n").map(String.init) where file.hasSuffix(".json") {
+      // A file that cannot be read or parsed, or whose name is not its id,
+      // is missed under its name's id, so an answer to that id is held.
       guard let bytes = try? await PersonalBoard.gitData(root, ["show", "HEAD:" + file]) else {
-        // Unchecked without the bytes; a wrong name holds an id no answer has.
-        read.miss(effect: String(file.dropFirst("effects/pending/".count).dropLast(".json".count)))
+        read.miss(effectFile: file)
         continue
       }
-      guard let effect = try? Effect(json: bytes), file == "effects/pending/\(effect.id).json"
-      else { continue }
+      let effect = try? Effect(json: bytes)
+      guard read.check(effectFile: file, id: effect?.id), let effect else { continue }
       effects.append((file, bytes, effect))
     }
     let reports = effects.isEmpty ? [:] : await threads()

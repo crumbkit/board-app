@@ -218,6 +218,9 @@ final class PhoneRequests {
   /// the owner sees of it.
   private func send(_ answer: RequestAnswer) async throws {
     try await cloud?.answer(answer)
+    // This call must follow the save: every read numbered above
+    // `readsStarted` then started after the answer was in iCloud, so
+    // `SentAnswers` unhides the request only for a read that could see it.
     answered.sent(answer.id, afterRead: readsStarted)
     inbox = Inbox(inbox.requests.filter { $0.id != answer.id })
   }

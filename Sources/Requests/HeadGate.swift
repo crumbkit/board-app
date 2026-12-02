@@ -56,6 +56,29 @@ public struct BoardRead<Item: Sendable>: Sendable {
     gaps.append("effects/pending/\(id).json")
   }
 
+  /// The id a file's name claims: `<id>` in `effects/pending/<id>.json`.
+  public static func effectID(file: String) -> String {
+    var name = Substring(file)
+    if name.hasPrefix("effects/pending/") { name = name.dropFirst("effects/pending/".count) }
+    if name.hasSuffix(".json") { name = name.dropLast(".json".count) }
+    return String(name)
+  }
+
+  /// The effect file `file` could not be read, so its effect is missed under
+  /// the id its name claims.
+  public mutating func miss(effectFile file: String) { miss(effect: Self.effectID(file: file)) }
+
+  /// Checks a committed effect file against `id`, the id its bytes hash to,
+  /// or nil when they could not be parsed. True when the file is named by
+  /// that id, so the read may list it. Otherwise the file is missed under the
+  /// id its name claims, so an answer to that id is held, never deleted as
+  /// one whose effect is no longer pending.
+  public mutating func check(effectFile file: String, id: String?) -> Bool {
+    if let id, file == "effects/pending/\(id).json" { return true }
+    miss(effectFile: file)
+    return false
+  }
+
   /// The read's items, with each missed effect's item carried from `last`,
   /// the items of the last read that worked. A missed effect `last` lacks is
   /// held: the relay keeps its Request record and its answer this pass.

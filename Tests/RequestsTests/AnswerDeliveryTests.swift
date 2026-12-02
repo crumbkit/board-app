@@ -310,4 +310,21 @@ final class AnswerDeliveryTests: XCTestCase {
     XCTAssertNotNil(log.line(for: final, id: Self.id))
     XCTAssertNil(log.line(for: .held, id: Self.id))
   }
+
+  // MARK: Delete order
+
+  /// Proves a recorded answer's request is deleted in a call before its
+  /// answer's, so a phone read between them never finds the answer gone and
+  /// the request still there, which would show a recorded request again.
+  func testFinishingBothDeletesTheRequestBeforeTheAnswer() {
+    XCTAssertEqual(
+      AnswerDelivery.Action.finishBoth.deletions(of: "e1"), [["e1"], ["answer-e1"]])
+  }
+
+  /// Proves the twins: a final refusal deletes the answer alone, and a
+  /// transient failure deletes nothing.
+  func testOtherActionsDeleteTheAnswerAloneOrNothing() {
+    XCTAssertEqual(AnswerDelivery.Action.deleteAnswer.deletions(of: "e1"), [["answer-e1"]])
+    XCTAssertEqual(AnswerDelivery.Action.keep.deletions(of: "e1"), [])
+  }
 }
