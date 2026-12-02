@@ -1,6 +1,7 @@
 // The file that holds the phone's wrapped key, and the one case in which it
 // is replaced. The key type and how a blob decodes belong to the caller, so
 // this file never touches the key itself.
+import CryptoTokenKit
 import Foundation
 
 public enum KeyBlob {
@@ -14,6 +15,34 @@ public enum KeyBlob {
     /// The blob may work later, such as while the phone is locked. The error
     /// is thrown and the blob is left as it is.
     case transient(any Error)
+  }
+
+  /// How a failed decode is classed. The blob is unusable only when the key
+  /// type itself rejected the bytes (`rejectedByKeyType`), or CryptoTokenKit
+  /// raised corruptedData (code -3), which is what a Secure Enclave blob from
+  /// another chip is reported to raise, and only when the phone was unlocked
+  /// both before the decode and after it failed. Reading the lock state at
+  /// both points means a lock and unlock during the decode cannot make a
+  /// passing failure look like a rejection. Every other failure is
+  /// transient. A -3 raised for a passing reason while unlocked would also
+  /// replace the key; the owner accepted that cost, since otherwise a
+  /// foreign blob leaves the phone unable to sign or pair again.
+  /// `unlockedAfter` is read only when the rest would class the blob
+  /// unusable.
+  public static func failure<Key>(
+    _ error: any Error, rejectedByKeyType: Bool, unlockedBefore: Bool,
+    unlockedAfter: @autoclosure () -> Bool
+  ) -> Decoded<Key> {
+    let rejected = rejectedByKeyType || isCorruptedData(error)
+    if rejected && unlockedBefore && unlockedAfter() { return .unusable(error) }
+    return .transient(error)
+  }
+
+  /// Whether `error` is CryptoTokenKit's corruptedData error, code -3.
+  private static func isCorruptedData(_ error: any Error) -> Bool {
+    let error = error as NSError
+    return error.domain == TKError.errorDomain
+      && error.code == TKError.Code.corruptedData.rawValue
   }
 
   /// The key in `file`, or a new one from `make` when there is no blob or

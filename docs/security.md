@@ -30,11 +30,15 @@
   line. Attention's older file is refused only when it holds the phone's line.
 - A device id must be a UUID, so it cannot carry a newline or space into a
   line.
-- A phone's key is replaced only when CryptoKit rejects its blob while the
-  phone is unlocked, such as after a restore onto another phone. Any other
-  failure to read or load the blob, such as one while the phone is locked,
-  is shown as an error and leaves the blob, so the next attempt can use it.
-  The blob is kept out of backups.
+- A phone's key is replaced only when its blob is rejected while the phone
+  is unlocked both before the load and after it fails, such as after a
+  restore onto another phone. A rejection is a CryptoKit error or
+  CryptoTokenKit's corruptedData error, code -3, which a Secure Enclave
+  blob from another chip is reported to raise. A -3 raised for a passing
+  reason while the phone is unlocked also replaces the key, and the owner
+  then pairs again. Any other failure to read or load the blob, such as one
+  while the phone is locked, is shown as an error and leaves the blob, so
+  the next attempt can use it. The blob is kept out of backups.
 
 - The Mac's own line admits approvals, the owner's own writes under
   `effects/` and orders. The install sheet adds it after Touch ID

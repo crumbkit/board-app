@@ -25,26 +25,34 @@ enum PhoneKey {
   }
 
   /// The stored blob as a key, or why it is not one. CryptoKit's
-  /// documentation does not say which error a blob from another chip raises.
-  /// A `CryptoKitError` while the phone is unlocked means CryptoKit rejected
-  /// the bytes, so the blob is unusable. Every other error, and any error
-  /// while the phone is locked, is transient: a Security framework error such
-  /// as errSecInteractionNotAllowed, a LocalAuthentication error, or an error
-  /// of a type not named here.
+  /// documentation does not say which error a blob from another chip raises;
+  /// reports say it is CryptoTokenKit's corruptedData, code -3. A
+  /// `CryptoKitError` or that error, while the phone is unlocked before the
+  /// decode and after it fails, makes the blob unusable. Every other error,
+  /// and any error while the phone is locked at either point, is transient:
+  /// a Security framework error such as errSecInteractionNotAllowed, a
+  /// LocalAuthentication error, or an error of a type not named here.
+  /// `KeyBlob.failure` holds the rule.
   private static func decode(_ blob: Data) -> KeyBlob.Decoded<SecureEnclave.P256.Signing.PrivateKey>
   {
+    let unlockedBefore = isProtectedDataAvailable
     do {
       return .key(try SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: blob))
-    } catch let error as CryptoKitError where isProtectedDataAvailable {
-      return .unusable(error)
     } catch {
-      return .transient(error)
+      return KeyBlob.failure(
+        error, rejectedByKeyType: error is CryptoKitError, unlockedBefore: unlockedBefore,
+        unlockedAfter: isProtectedDataAvailable)
     }
   }
 
   /// Whether the phone is unlocked, so files with complete protection can be
   /// read. UIApplication belongs to the main actor and `load` also runs off
-  /// it, so the flag is read on the main queue.
+  /// it, so off the main thread the flag is read with `DispatchQueue.main.sync`,
+  /// which blocks until the main queue runs it. Never block the main thread
+  /// waiting on `load`, `publicKey`, `proof` or `approve`, such as with a
+  /// semaphore or a synchronous wrapper around a task: the main queue could
+  /// then never run the read, and the app would deadlock. Call them from the
+  /// main thread directly or await them.
   private static var isProtectedDataAvailable: Bool {
     if Thread.isMainThread {
       return MainActor.assumeIsolated { UIApplication.shared.isProtectedDataAvailable }

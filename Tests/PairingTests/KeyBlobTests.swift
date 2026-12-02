@@ -1,3 +1,4 @@
+import CryptoTokenKit
 import Foundation
 import Pairing
 import Testing
@@ -96,6 +97,98 @@ struct KeyBlobTests {
     let key = try KeyBlob.load(file, decode: { .key(FakeKey(blob: $0)) }, make: maker.make)
     #expect(key == FakeKey(blob: stored))
     #expect(maker.made == 0)
+  }
+
+  /// The error CryptoTokenKit raises for a Secure Enclave blob this chip
+  /// cannot use, reported as "corrupted objectID detected".
+  let corrupted = NSError(domain: TKError.errorDomain, code: TKError.Code.corruptedData.rawValue)
+
+  @Test func corrupted_data_from_crypto_token_kit_while_unlocked_throughout_is_unusable() {
+    #expect(
+      isUnusable(
+        KeyBlob.failure(
+          corrupted, rejectedByKeyType: false, unlockedBefore: true, unlockedAfter: true)))
+  }
+
+  @Test func corrupted_data_while_locked_before_the_decode_is_transient() {
+    #expect(
+      isTransient(
+        KeyBlob.failure(
+          corrupted, rejectedByKeyType: false, unlockedBefore: false, unlockedAfter: true)))
+  }
+
+  @Test func corrupted_data_while_locked_after_the_failure_is_transient() {
+    #expect(
+      isTransient(
+        KeyBlob.failure(
+          corrupted, rejectedByKeyType: false, unlockedBefore: true, unlockedAfter: false)))
+  }
+
+  @Test func another_crypto_token_kit_error_while_unlocked_is_transient() {
+    let error = NSError(
+      domain: TKError.errorDomain, code: TKError.Code.communicationError.rawValue)
+    #expect(
+      isTransient(
+        KeyBlob.failure(
+          error, rejectedByKeyType: false, unlockedBefore: true, unlockedAfter: true)))
+  }
+
+  @Test func code_minus_three_in_another_domain_while_unlocked_is_transient() {
+    let error = NSError(domain: NSOSStatusErrorDomain, code: -3)
+    #expect(
+      isTransient(
+        KeyBlob.failure(
+          error, rejectedByKeyType: false, unlockedBefore: true, unlockedAfter: true)))
+  }
+
+  @Test func a_rejection_by_the_key_type_while_unlocked_throughout_is_unusable() {
+    #expect(
+      isUnusable(
+        KeyBlob.failure(
+          Rejected(), rejectedByKeyType: true, unlockedBefore: true, unlockedAfter: true)))
+  }
+
+  @Test func a_rejection_by_the_key_type_while_locked_before_the_decode_is_transient() {
+    #expect(
+      isTransient(
+        KeyBlob.failure(
+          Rejected(), rejectedByKeyType: true, unlockedBefore: false, unlockedAfter: true)))
+  }
+
+  @Test func a_rejection_by_the_key_type_while_locked_after_the_failure_is_transient() {
+    #expect(
+      isTransient(
+        KeyBlob.failure(
+          Rejected(), rejectedByKeyType: true, unlockedBefore: true, unlockedAfter: false)))
+  }
+
+  @Test func any_other_error_while_unlocked_throughout_is_transient() {
+    #expect(
+      isTransient(
+        KeyBlob.failure(
+          Passing(), rejectedByKeyType: false, unlockedBefore: true, unlockedAfter: true)))
+  }
+
+  @Test func the_second_read_is_skipped_when_the_phone_was_locked_before_the_decode() {
+    var read = false
+    let decoded: KeyBlob.Decoded<FakeKey> = KeyBlob.failure(
+      corrupted, rejectedByKeyType: false, unlockedBefore: false,
+      unlockedAfter: {
+        read = true
+        return true
+      }())
+    #expect(isTransient(decoded))
+    #expect(!read)
+  }
+
+  private func isUnusable(_ decoded: KeyBlob.Decoded<FakeKey>) -> Bool {
+    if case .unusable = decoded { return true }
+    return false
+  }
+
+  private func isTransient(_ decoded: KeyBlob.Decoded<FakeKey>) -> Bool {
+    if case .transient = decoded { return true }
+    return false
   }
 
   private func blob(_ data: Data) throws -> URL {
