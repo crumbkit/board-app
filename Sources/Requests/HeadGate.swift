@@ -40,6 +40,8 @@ public struct BoardRead<Item: Sendable>: Sendable {
   public private(set) var items: [String: Item] = [:]
   /// What could not be read, in words, in the order it was missed.
   public private(set) var gaps: [String] = []
+  /// The ids of the effects whose files could not be read, in order.
+  public private(set) var missedEffects: [String] = []
 
   public init() {}
 
@@ -47,8 +49,46 @@ public struct BoardRead<Item: Sendable>: Sendable {
 
   public mutating func miss(_ what: String) { gaps.append(what) }
 
+  /// The file of the effect `id` could not be read, so the read cannot say
+  /// whether it is still pending.
+  public mutating func miss(effect id: String) {
+    missedEffects.append(id)
+    gaps.append("effects/pending/\(id).json")
+  }
+
+  /// The read's items, with each missed effect's item carried from `last`,
+  /// the items of the last read that worked. A missed effect `last` lacks is
+  /// held: the relay keeps its Request record and its answer this pass.
+  public func merged(with last: [String: Item]?) -> PendingRead<Item> {
+    var items = self.items
+    var held: Set<String> = []
+    for id in missedEffects where items[id] == nil {
+      if let item = last?[id] { items[id] = item } else { held.insert(id) }
+    }
+    return PendingRead(items: items, held: held)
+  }
+
   /// The items when nothing was missed, or else `Incomplete`.
   public var result: Result<[String: Item], any Error> {
     gaps.isEmpty ? .success(items) : .failure(Incomplete(gaps: gaps))
+  }
+}
+
+/// The pending requests one pass works with: the items to share and deliver
+/// answers for, and the missed effects to hold.
+public struct PendingRead<Item: Sendable>: Sendable {
+  public let items: [String: Item]
+  /// Effects the read missed that no earlier read had. Their Request
+  /// records stay, and their answers are neither delivered nor deleted.
+  public let held: Set<String>
+
+  public init(items: [String: Item], held: Set<String> = []) {
+    self.items = items
+    self.held = held
+  }
+
+  public func standing(of id: String) -> AnswerDelivery.Standing {
+    if items[id] != nil { return .pending }
+    return held.contains(id) ? .held : .notPending
   }
 }

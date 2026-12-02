@@ -96,4 +96,47 @@ final class HeadGateTests: XCTestCase {
     XCTAssertEqual(gate.value, ["one": 1, "two": 2])
     XCTAssertEqual(read.gaps, [])
   }
+
+  // MARK: Missed effects
+
+  /// Proves an effect the read missed is carried from the last read that
+  /// worked, so the relay neither deletes its Request record nor treats its
+  /// answer as one with no request.
+  func testAMissedEffectWithAnEarlierRequestIsCarriedOver() {
+    var read = BoardRead<Int>()
+    read.add("one", 1)
+    read.miss(effect: "two")
+    XCTAssertEqual(read.missedEffects, ["two"])
+    XCTAssertEqual(read.gaps, ["effects/pending/two.json"])
+    let merged = read.merged(with: ["one": 10, "two": 20])
+    XCTAssertEqual(merged.items, ["one": 1, "two": 20])
+    XCTAssertEqual(merged.held, [])
+    XCTAssertEqual(merged.standing(of: "two"), .pending)
+  }
+
+  /// Proves a missed effect with no earlier request is held for the pass:
+  /// it is not an item, but it is not counted as gone either.
+  func testAMissedEffectWithNoEarlierRequestIsHeld() {
+    var read = BoardRead<Int>()
+    read.add("one", 1)
+    read.miss(effect: "two")
+    let merged = read.merged(with: ["one": 10])
+    XCTAssertEqual(merged.items, ["one": 1])
+    XCTAssertEqual(merged.held, ["two"])
+    XCTAssertEqual(merged.standing(of: "two"), .held)
+    XCTAssertEqual(read.merged(with: nil).held, ["two"])
+  }
+
+  /// Proves the twin: a read with no missed effect keeps its own items only,
+  /// and an id the last read had is no longer pending.
+  func testAReadWithNoMissedEffectStandsForTheFullList() {
+    var read = BoardRead<Int>()
+    read.add("one", 1)
+    read.miss("the thread of one")
+    let merged = read.merged(with: ["one": 10, "two": 20])
+    XCTAssertEqual(merged.items, ["one": 1])
+    XCTAssertEqual(merged.held, [])
+    XCTAssertEqual(merged.standing(of: "two"), .notPending)
+    XCTAssertEqual(merged.standing(of: "one"), .pending)
+  }
 }

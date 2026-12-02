@@ -198,8 +198,9 @@ final class PhoneRequests {
     defer { sending.remove(request.id) }
     let effect = request.effect
     let signature = try await Task.detached { try await PhoneKey.approve(effect) }.value
-    try await send(
-      RequestAnswer(id: request.id, approve: true, reason: nil, signature: signature))
+    // PhoneKey gives an armored signature; a blank one is never sent.
+    guard let signature = RequestAnswer.Signature(signature) else { throw NoSignature() }
+    try await send(RequestAnswer(id: request.id, choice: .approve(signature: signature)))
   }
 
   /// Sends a refusal, which is not signed.
@@ -208,8 +209,7 @@ final class PhoneRequests {
     defer { sending.remove(request.id) }
     let reason = reason.trimmingCharacters(in: .whitespacesAndNewlines)
     try await send(
-      RequestAnswer(
-        id: request.id, approve: false, reason: reason.isEmpty ? nil : reason, signature: nil))
+      RequestAnswer(id: request.id, choice: .refuse(reason: reason.isEmpty ? nil : reason)))
   }
 
   /// Sends the answer and removes the request from the inbox, which is all
@@ -219,6 +219,11 @@ final class PhoneRequests {
     answered.insert(answer.id)
     inbox = Inbox(inbox.requests.filter { $0.id != answer.id })
   }
+}
+
+/// Thrown when signing gave no signature, so there is no approval to send.
+struct NoSignature: LocalizedError {
+  var errorDescription: String? { "Signing gave no signature, so nothing was sent." }
 }
 
 /// Thrown when Approve is pressed on a version that a later one replaces.
