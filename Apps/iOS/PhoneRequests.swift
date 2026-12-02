@@ -15,8 +15,8 @@ final class PhoneRequests {
   private(set) var shared: Date?
   /// Requests whose answer is on its way, so a second answer sends nothing.
   private(set) var sending: Set<String> = []
-  /// Requests answered here, hidden until the Mac removes them.
-  private var answered: Set<String> = []
+  /// Requests answered here, hidden until the Mac deletes their answers.
+  private var answered = SentAnswers()
   /// Every request read since launch, so a request screen still has its
   /// request while it closes after the request leaves the inbox.
   private var known: [String: Request] = [:]
@@ -96,7 +96,7 @@ final class PhoneRequests {
     let read:
       (
         requests: [String: SharedRequest], shared: Date?, questions: [Question],
-        refusals: [QuestionRefused]
+        refusals: [QuestionRefused], answers: Set<String>
       )
     do {
       read = try await cloud.inbox()
@@ -109,9 +109,11 @@ final class PhoneRequests {
     log.info(
       "The inbox refreshed in \(Date().timeIntervalSince(started), format: .fixed(precision: 2)) s"
     )
+    // A request whose answer the Mac deleted unrecorded is shown again.
+    answered.apply(read: number, answerRecords: read.answers)
     var requests: [Request] = []
     for shared in read.requests.values {
-      guard let request = shared.request, !answered.contains(request.id) else { continue }
+      guard let request = shared.request, !answered.hides(request.id) else { continue }
       requests.append(request)
       threads[request.id] = shared.thread(for: request)
     }
@@ -198,8 +200,9 @@ final class PhoneRequests {
     defer { sending.remove(request.id) }
     let effect = request.effect
     let signature = try await Task.detached { try await PhoneKey.approve(effect) }.value
-    try await send(
-      RequestAnswer(id: request.id, approve: true, reason: nil, signature: signature))
+    // PhoneKey gives an armored signature; a blank one is never sent.
+    guard let signature = RequestAnswer.Signature(signature) else { throw NoSignature() }
+    try await send(RequestAnswer(id: request.id, choice: .approve(signature: signature)))
   }
 
   /// Sends a refusal, which is not signed.
@@ -208,17 +211,24 @@ final class PhoneRequests {
     defer { sending.remove(request.id) }
     let reason = reason.trimmingCharacters(in: .whitespacesAndNewlines)
     try await send(
-      RequestAnswer(
-        id: request.id, approve: false, reason: reason.isEmpty ? nil : reason, signature: nil))
+      RequestAnswer(id: request.id, choice: .refuse(reason: reason.isEmpty ? nil : reason)))
   }
 
   /// Sends the answer and removes the request from the inbox, which is all
   /// the owner sees of it.
   private func send(_ answer: RequestAnswer) async throws {
     try await cloud?.answer(answer)
-    answered.insert(answer.id)
+    // This call must follow the save: every read numbered above
+    // `readsStarted` then started after the answer was in iCloud, so
+    // `SentAnswers` unhides the request only for a read that could see it.
+    answered.sent(answer.id, afterRead: readsStarted)
     inbox = Inbox(inbox.requests.filter { $0.id != answer.id })
   }
+}
+
+/// Thrown when signing gave no signature, so there is no approval to send.
+struct NoSignature: LocalizedError {
+  var errorDescription: String? { "Signing gave no signature, so nothing was sent." }
 }
 
 /// Thrown when Approve is pressed on a version that a later one replaces.

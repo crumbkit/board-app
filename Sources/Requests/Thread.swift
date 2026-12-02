@@ -25,13 +25,17 @@ public struct RequestThread: Sendable {
     public let replacedBy: Int?
   }
 
-  public struct Answer: Equatable, Sendable {
-    public let approved: Bool
-    public let reason: String?
+  /// Board's record of the owner's answer to one version.
+  public enum Answer: Equatable, Sendable {
+    case approve
+    case refuse(reason: String?)
 
-    public init(approved: Bool, reason: String?) {
-      self.approved = approved
-      self.reason = reason
+    public var approved: Bool { self == .approve }
+
+    /// The reason of a refusal, when it gave one.
+    public var reason: String? {
+      guard case .refuse(let reason) = self else { return nil }
+      return reason
     }
   }
 
@@ -107,9 +111,13 @@ public struct RequestThread: Sendable {
     for (index, item) in items.enumerated() {
       guard let id = item["id"]?.string else { throw Mismatch(field: "versions") }
       let asked = item["asked"]?.string.flatMap(rfc3339)
-      let answer = item["answer"].flatMap { value -> Answer? in
-        guard let word = value["answer"]?.string else { return nil }
-        return Answer(approved: word == "approve", reason: value["reason"]?.string)
+      let answer = try item["answer"].flatMap { value -> Answer? in
+        switch value["answer"]?.string {
+        case nil: return nil
+        case "approve": return .approve
+        case "refuse": return .refuse(reason: value["reason"]?.string)
+        default: throw Mismatch(field: "answer")
+        }
       }
       let shown =
         id == request.id

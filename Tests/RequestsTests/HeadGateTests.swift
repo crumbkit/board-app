@@ -96,4 +96,109 @@ final class HeadGateTests: XCTestCase {
     XCTAssertEqual(gate.value, ["one": 1, "two": 2])
     XCTAssertEqual(read.gaps, [])
   }
+
+  // MARK: Missed effects
+
+  /// Proves an effect the read missed is carried from the last read that
+  /// worked, so the relay neither deletes its Request record nor treats its
+  /// answer as one with no request.
+  func testAMissedEffectWithAnEarlierRequestIsCarriedOver() {
+    var read = BoardRead<Int>()
+    read.add("one", 1)
+    read.miss(effect: "two")
+    XCTAssertEqual(read.missedEffects, ["two"])
+    XCTAssertEqual(read.gaps, ["effects/pending/two.json"])
+    let merged = read.merged(with: ["one": 10, "two": 20])
+    XCTAssertEqual(merged.items, ["one": 1, "two": 20])
+    XCTAssertEqual(merged.held, [])
+    XCTAssertEqual(merged.standing(of: "two"), .pending)
+  }
+
+  /// Proves a missed effect with no earlier request is held for the pass:
+  /// it is not an item, but it is not counted as gone either.
+  func testAMissedEffectWithNoEarlierRequestIsHeld() {
+    var read = BoardRead<Int>()
+    read.add("one", 1)
+    read.miss(effect: "two")
+    let merged = read.merged(with: ["one": 10])
+    XCTAssertEqual(merged.items, ["one": 1])
+    XCTAssertEqual(merged.held, ["two"])
+    XCTAssertEqual(merged.standing(of: "two"), .held)
+    XCTAssertEqual(read.merged(with: nil).held, ["two"])
+  }
+
+  /// Proves the twin: a read with no missed effect keeps its own items only,
+  /// and an id the last read had is no longer pending.
+  func testAReadWithNoMissedEffectStandsForTheFullList() {
+    var read = BoardRead<Int>()
+    read.add("one", 1)
+    read.miss("the thread of one")
+    let merged = read.merged(with: ["one": 10, "two": 20])
+    XCTAssertEqual(merged.items, ["one": 1])
+    XCTAssertEqual(merged.held, [])
+    XCTAssertEqual(merged.standing(of: "two"), .notPending)
+    XCTAssertEqual(merged.standing(of: "one"), .pending)
+  }
+
+  /// Proves a held effect's Request record is kept: `share` deletes no
+  /// record the read missed.
+  func testAHeldEffectKeepsItsRequestRecord() {
+    var read = BoardRead<Int>()
+    read.add("one", 1)
+    read.miss(effect: "two")
+    let merged = read.merged(with: nil)
+    XCTAssertTrue(merged.keeps("one"))
+    XCTAssertTrue(merged.keeps("two"))
+  }
+
+  /// Proves the twin: a record that a read with no gap for it does not list
+  /// is not kept, so `share` deletes it.
+  func testARecordAbsentFromACleanReadIsNotKept() {
+    var read = BoardRead<Int>()
+    read.add("one", 1)
+    let merged = read.merged(with: ["two": 2])
+    XCTAssertFalse(merged.keeps("two"))
+    XCTAssertTrue(merged.keeps("one"))
+  }
+
+  // MARK: Effect files
+
+  /// Proves an effect file whose bytes could not be parsed is missed under
+  /// the id its name claims, so an answer to that id is held, not deleted
+  /// unrun as not pending.
+  func testAnEffectFileThatCannotBeParsedIsHeld() {
+    var read = BoardRead<Int>()
+    XCTAssertFalse(read.check(effectFile: "effects/pending/two.json", id: nil))
+    XCTAssertEqual(read.missedEffects, ["two"])
+    XCTAssertEqual(read.gaps, ["effects/pending/two.json"])
+    XCTAssertEqual(read.merged(with: nil).standing(of: "two"), .held)
+  }
+
+  /// Proves an effect file whose name is not its effect's id is missed under
+  /// the id its name claims, and is not listed under either id.
+  func testAnEffectFileNamedForAnotherIdIsHeld() {
+    var read = BoardRead<Int>()
+    XCTAssertFalse(read.check(effectFile: "effects/pending/two.json", id: "three"))
+    XCTAssertEqual(read.missedEffects, ["two"])
+    let merged = read.merged(with: nil)
+    XCTAssertEqual(merged.standing(of: "two"), .held)
+    XCTAssertEqual(merged.standing(of: "three"), .notPending)
+  }
+
+  /// Proves the twin: a file named by the id its bytes hash to is admitted,
+  /// and the read records no gap for it.
+  func testAnEffectFileNamedForItsIdIsAdmitted() {
+    var read = BoardRead<Int>()
+    XCTAssertTrue(read.check(effectFile: "effects/pending/two.json", id: "two"))
+    XCTAssertEqual(read.missedEffects, [])
+    XCTAssertEqual(read.gaps, [])
+  }
+
+  /// Proves a file `git show` could not read is missed under its name's id.
+  func testAnUnreadEffectFileIsMissedUnderItsName() {
+    var read = BoardRead<Int>()
+    read.miss(effectFile: "effects/pending/two.json")
+    XCTAssertEqual(read.missedEffects, ["two"])
+    XCTAssertEqual(read.gaps, ["effects/pending/two.json"])
+  }
 }

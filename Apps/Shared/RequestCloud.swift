@@ -58,15 +58,6 @@ struct SharedRequest: Sendable {
   }
 }
 
-/// The owner's answer to one request. An approval carries the armored SSH
-/// signature of the effect's statement; a refusal carries none.
-struct RequestAnswer: Sendable, Equatable {
-  let id: String
-  let approve: Bool
-  let reason: String?
-  let signature: String?
-}
-
 struct RequestCloud: Sendable {
   /// Made on first use, so a build without iCloud starts and each call throws
   /// CloudUnavailable.
@@ -100,14 +91,13 @@ struct RequestCloud: Sendable {
     }
   }
 
-  /// Makes the zone hold exactly `requests`, by effect id, and stamps the time.
+  /// Makes the zone hold exactly the read's requests, by effect id, and stamps
+  /// the time. A held request, one the Mac's read missed, keeps its record.
   /// A request whose current blob is unchanged is not saved again. The effect
   /// and prior blob travel as assets, since a record holds at most 1 MB.
   /// Returns when the zone first held each request: its record's creation
   /// time, or `now` for a request new to the zone.
-  func share(_ requests: [String: SharedRequest], now: Date = Date()) async throws
-    -> [String: Date]
-  {
+  func share(_ read: PendingRead<SharedRequest>, now: Date) async throws -> [String: Date] {
     let existing = try await all()
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -119,7 +109,7 @@ struct RequestCloud: Sendable {
       return CKAsset(fileURL: file)
     }
     var saving: [CKRecord] = []
-    for (id, request) in requests {
+    for (id, request) in read.items {
       let threadBlob = request.thread.map(gitBlobID)
       if let record = existing[id], record["current"] as? String == request.current,
         record["threadBlob"] as? String == threadBlob
@@ -141,32 +131,41 @@ struct RequestCloud: Sendable {
     shared["at"] = now
     saving.append(shared)
     let stale = existing.values.filter { $0.recordType == "Request" }
-      .map(\.recordID).filter { requests[$0.recordName] == nil }
+      .map(\.recordID).filter { !read.keeps($0.recordName) }
     try await modify(saving: saving, deleting: stale)
-    return requests.keys.reduce(into: [:]) { created, id in
+    return read.items.keys.reduce(into: [:]) { created, id in
       created[id] = existing[id]?.creationDate ?? now
     }
   }
 
-  /// Every answer the phone wrote, whether or not its request is still shared.
-  func answers() async throws -> [RequestAnswer] {
-    try await all().values.compactMap { record in
-      guard record.recordType == "Answer", let id = record["effect"] as? String,
-        record.recordID.recordName == "answer-" + id,
-        let answer = record["answer"] as? String, answer == "approve" || answer == "refuse"
-      else { return nil }
-      return RequestAnswer(
-        id: id, approve: answer == "approve", reason: record["reason"] as? String,
-        signature: record["signature"] as? String)
+  /// Every answer the phone wrote, whether or not its request is still
+  /// shared, and each `Answer` record `RequestAnswer(name:fields:)` refuses.
+  func answers() async throws -> (
+    answers: [RequestAnswer], malformed: [RequestAnswer.Malformed]
+  ) {
+    var answers: [RequestAnswer] = []
+    var malformed: [RequestAnswer.Malformed] = []
+    for record in try await all().values where record.recordType == "Answer" {
+      do {
+        answers.append(try RequestAnswer(name: record.recordID.recordName, fields: strings(record)))
+      } catch { malformed.append(error) }
+    }
+    return (answers, malformed)
+  }
+
+  /// Removes the records `action` names, in the calls and order
+  /// `Action.deletions(of:)` gives: the request before its answer, and the
+  /// answer only once the request delete worked. Deleting the answer when its
+  /// request is gone means an old answer never reaches a later request with
+  /// the same id.
+  func finish(_ id: String, _ action: AnswerDelivery.Action) async throws {
+    for names in action.deletions(of: id) {
+      try await modify(saving: [], deleting: names.map(name))
     }
   }
 
-  /// Removes a request and its answer once Board has the answer, or the
-  /// answer alone when Board refused it or its request is gone, so an old
-  /// answer is never delivered to a later request with the same id.
-  func finish(_ id: String, answered: Bool) async throws {
-    let ids = answered ? [name(id), name("answer-" + id)] : [name("answer-" + id)]
-    try await modify(saving: [], deleting: ids)
+  func delete(_ malformed: RequestAnswer.Malformed) async throws {
+    try await modify(saving: [], deleting: [name(malformed.name)])
   }
 
   /// The requests the Mac shared, by effect id, and when it last shared.
@@ -177,14 +176,16 @@ struct RequestCloud: Sendable {
     return (requests(in: records), shared(in: records))
   }
 
-  /// The requests, questions and refusals from one read of the zone.
+  /// The requests, questions, refusals and `Answer` names from one zone read.
   func inbox() async throws -> (
     requests: [String: SharedRequest], shared: Date?, questions: [Question],
-    refusals: [QuestionRefused]
+    refusals: [QuestionRefused], answers: Set<String>
   ) {
     let records = try await all()
+    let answers = records.values.filter { $0.recordType == "Answer" }.map(\.recordID.recordName)
     return (
-      requests(in: records), shared(in: records), questions(in: records), refusals(in: records)
+      requests(in: records), shared(in: records), questions(in: records), refusals(in: records),
+      Set(answers)
     )
   }
 
@@ -213,11 +214,8 @@ struct RequestCloud: Sendable {
   }
 
   func answer(_ answer: RequestAnswer) async throws {
-    let record = CKRecord(recordType: "Answer", recordID: name("answer-" + answer.id))
-    record["effect"] = answer.id
-    record["answer"] = answer.approve ? "approve" : "refuse"
-    record["reason"] = answer.reason
-    record["signature"] = answer.signature
+    let record = CKRecord(recordType: "Answer", recordID: name(answer.name))
+    for (key, value) in answer.fields { record[key] = value }
     try await modify(saving: [record], deleting: [])
   }
 

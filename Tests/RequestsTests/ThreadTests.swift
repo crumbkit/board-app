@@ -43,7 +43,7 @@ final class ThreadTests: XCTestCase {
     XCTAssertEqual(thread.versions.map(\.id), [Self.refusedID, Self.replacedID, Self.latestID])
     XCTAssertEqual(thread.versions.map(\.number), [1, 2, 3])
     XCTAssertEqual(
-      thread.versions.first?.answer, RequestThread.Answer(approved: false, reason: "Not Friday"))
+      thread.versions.first?.answer, .refuse(reason: "Not Friday"))
     XCTAssertNil(thread.versions.last?.answer)
     XCTAssertEqual(
       thread.versions.first?.asked, ISO8601DateFormatter().date(from: "2026-10-30T18:40:02Z"))
@@ -224,5 +224,32 @@ final class ThreadTests: XCTestCase {
     let later = try XCTUnwrap(PhoneReply(effect: Self.latestID, text: "Thanks", sent: Self.sent))
     XCTAssertEqual(thread.adding([later]).replies.last?.text, "Thanks")
     XCTAssertEqual(thread.adding([later]).replies.count, thread.replies.count + 1)
+  }
+
+  // MARK: Answer words
+
+  /// Proves a version whose answer is a word other than approve or refuse
+  /// does not read, so it is never shown as a refusal.
+  func testAnUnknownAnswerWordDoesNotRead() throws {
+    let report = String(decoding: try fixture("thread.json"), as: UTF8.self)
+      .replacingOccurrences(of: #""answer":"refuse""#, with: #""answer":"withdraw""#)
+    XCTAssertThrowsError(
+      try RequestThread(report: Data(report.utf8), request: request("latest.effect.json"))
+    ) {
+      XCTAssertEqual($0 as? RequestThread.Mismatch, .init(field: "answer"))
+    }
+  }
+
+  /// Proves the twin: approve reads as approved, and refuse keeps its reason.
+  func testApproveAndRefuseRead() throws {
+    let report = String(decoding: try fixture("thread.json"), as: UTF8.self)
+      .replacingOccurrences(of: #""answer":"refuse""#, with: #""answer":"approve""#)
+    let approved = try RequestThread(
+      report: Data(report.utf8), request: request("latest.effect.json"))
+    XCTAssertEqual(approved.versions.first?.answer, .approve)
+    XCTAssertEqual(approved.versions.first?.answer?.approved, true)
+    let refused = try thread()
+    XCTAssertEqual(refused.versions.first?.answer?.approved, false)
+    XCTAssertEqual(refused.versions.first?.answer?.reason, "Not Friday")
   }
 }

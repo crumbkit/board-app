@@ -45,6 +45,8 @@ final class RequestRelay {
   @ObservationIgnored private var threadsLackedAt: Date?
   /// What the last read of the pending requests could not read.
   @ObservationIgnored private var readGaps: [String] = []
+  /// The transient `board answer` failures logged, by answer.
+  @ObservationIgnored private var transient = TransientLog()
   private var board: URL { PersonalBoard.board }
 
   /// Checks the board's HEAD, then shares and answers, every 10 seconds until
@@ -64,22 +66,24 @@ final class RequestRelay {
 
   private func step() async {
     let head: String
-    let pending: [String: SharedRequest]
+    let read: PendingRead<SharedRequest>
     do {
       head = try await PersonalBoard.head()
       if requestsGate.needsRead(at: head) {
         // A read that throws or has a gap keeps the gate as it was, so the
         // next pass reads again. A gap's requests are still shown this pass,
-        // and gaps are logged when they change.
-        let read = try await pendingRequests()
-        requestsGate.finish(at: head, read.result)
-        if !read.gaps.isEmpty, read.gaps != readGaps {
-          log("Board read the personal board with gaps, so it reads again: \(read.gaps)")
+        // and gaps are logged when they change. A missed effect is carried
+        // from the last read that worked, or held, so it loses nothing.
+        let board = try await pendingRequests()
+        let last = requestsGate.value
+        requestsGate.finish(at: head, board.result)
+        if !board.gaps.isEmpty, board.gaps != readGaps {
+          log("Board read the personal board with gaps, so it reads again: \(board.gaps)")
         }
-        readGaps = read.gaps
-        pending = read.items
+        readGaps = board.gaps
+        read = board.merged(with: last)
       } else {
-        pending = requestsGate.value ?? [:]
+        read = PendingRead(items: requestsGate.value ?? [:])
       }
       boardProblem = nil
     } catch {
@@ -92,21 +96,25 @@ final class RequestRelay {
       threads = [:]
       return
     }
-    show(pending)
+    show(read.items)
     do {
       if !prepared {
         try await cloud.prepare()
         prepared = true
       }
       let now = Date()
-      sharedSince = try await cloud.share(pending, now: now)
+      sharedSince = try await cloud.share(read, now: now)
       lastShared = now
       cloudProblem = nil
-      for answer in try await cloud.answers() {
-        // An answer whose request is no longer pending is dropped unread.
-        let delivered = pending[answer.id] != nil ? await deliver(answer) : false
-        try await cloud.finish(answer.id, answered: delivered)
-      }
+      let (answers, malformed) = try await cloud.answers()
+      try await AnswerDelivery.pass(
+        answers, malformed: malformed, standing: read.standing(of:),
+        run: { await self.runBoard($0, $1) },
+        delete: {
+          self.log("Deleted the answer \($0.name), because \($0.reason)")
+          try await self.cloud.delete($0)
+        }, finish: { try await self.cloud.finish($0, $1) },
+        stepped: { if let line = self.transient.line(for: $0, id: $1) { self.log(line) } })
       // A reply Board could not take stays in iCloud and is tried again.
       for reply in try await cloud.replies() where await put(reply) {
         try await cloud.finish(reply)
@@ -162,8 +170,8 @@ final class RequestRelay {
   }
 
   /// The committed files under `effects/pending/`, by the id each hashes to.
-  /// A file whose name is not its effect's id is left out. A file `git show`
-  /// could not read, and a request with no thread from either call, are gaps;
+  /// A file `git show` could not read or Effect could not parse, a file whose
+  /// name is not its effect's id, and a request with no thread are gaps;
   /// so a Board without the requests plugin reads on every pass, as before.
   private func pendingRequests() async throws -> BoardRead<SharedRequest> {
     let root = try PersonalBoard.root()
@@ -172,12 +180,14 @@ final class RequestRelay {
     var read = BoardRead<SharedRequest>()
     var effects: [(file: String, bytes: Data, effect: Effect)] = []
     for file in names.split(separator: "\n").map(String.init) where file.hasSuffix(".json") {
+      // A file that cannot be read or parsed, or whose name is not its id,
+      // is missed under its name's id, so an answer to that id is held.
       guard let bytes = try? await PersonalBoard.gitData(root, ["show", "HEAD:" + file]) else {
-        read.miss(file)
+        read.miss(effectFile: file)
         continue
       }
-      guard let effect = try? Effect(json: bytes), file == "effects/pending/\(effect.id).json"
-      else { continue }
+      let effect = try? Effect(json: bytes)
+      guard read.check(effectFile: file, id: effect?.id), let effect else { continue }
       effects.append((file, bytes, effect))
     }
     let reports = effects.isEmpty ? [:] : await threads()
@@ -286,25 +296,15 @@ final class RequestRelay {
     }
   }
 
-  /// Runs `board --personal answer`, with the phone's signature on stdin for
-  /// an approval. True when Board recorded the answer.
-  private func deliver(_ answer: RequestAnswer) async -> Bool {
-    var arguments = ["--personal", "answer", answer.id]
-    var input: Data?
-    if answer.approve {
-      guard let signature = answer.signature else { return false }
-      arguments += ["approve", "--signature", "-"]
-      input = Data(signature.utf8)
-    } else {
-      arguments += ["refuse"]
-      if let reason = answer.reason, !reason.isEmpty { arguments += ["--reason=" + reason] }
-    }
+  /// Runs `board` in the personal board for `AnswerDelivery`, which classes
+  /// the result.
+  private func runBoard(_ arguments: [String], _ input: Data?) async -> AnswerDelivery.RunResult {
     do {
       _ = try await PersonalBoard.run(board.path, arguments, input: input)
-      return true
+      return .exited
     } catch {
-      log("board answer \(answer.id) failed: \(error.localizedDescription)")
-      return false
+      let stdout = (error as? RunFailure)?.stdout ?? Data()
+      return .failed(stdout: stdout, message: error.localizedDescription)
     }
   }
 
