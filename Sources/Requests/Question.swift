@@ -141,7 +141,10 @@ public struct Question: Identifiable, Equatable, Sendable {
   /// The zone record's fields. The options travel as JSON, each with its id
   /// and text.
   public var fields: [String: String] {
-    var fields = ["path": path, "question": question, "board": boardName]
+    var fields = [
+      "path": path, "question": question, "board": boardName,
+      RecordVersion.key: RecordVersion.written,
+    ]
     let options = JSONValue.array(
       options.map { .object([("id", .string($0.id)), ("text", .string($0.text))]) })
     fields["options"] = options.pretty
@@ -155,10 +158,12 @@ public struct Question: Identifiable, Equatable, Sendable {
     return fields
   }
 
-  /// The question in a zone record, or nil when the fields do not make one or
-  /// the record's name is not its path's.
+  /// The question in a zone record, or nil when this build cannot read its
+  /// version, the fields do not make one, or the record's name is not its
+  /// path's.
   public init?(name: String, fields: [String: String]) {
-    guard let path = fields["path"], let question = fields["question"],
+    guard RecordVersion(fields: fields).isReadable, let path = fields["path"],
+      let question = fields["question"],
       name == Self.recordName(path),
       case .array(let values)? = fields["options"].flatMap({ try? JSONValue.parse(Data($0.utf8)) })
     else { return nil }
@@ -202,10 +207,12 @@ public struct QuestionAnswer: Equatable, Sendable {
     self.note = note.trimmingCharacters(in: .whitespacesAndNewlines)
   }
 
-  /// The answer in a zone record, or nil when the fields do not make one or
-  /// the record's name is not the one its path gives.
+  /// The answer in a zone record, or nil when this build cannot read its
+  /// version, the fields do not make one, or the record's name is not the
+  /// one its path gives.
   public init?(name: String, fields: [String: String]) {
-    guard let path = fields["path"], let option = fields["option"], !option.isEmpty,
+    guard RecordVersion(fields: fields).isReadable, let path = fields["path"],
+      let option = fields["option"], !option.isEmpty,
       name == "qanswer-" + Question.recordName(path)
     else { return nil }
     self.path = path
@@ -219,7 +226,9 @@ public struct QuestionAnswer: Equatable, Sendable {
   /// The zone record's name.
   public var name: String { "qanswer-" + question }
 
-  public var fields: [String: String] { ["path": path, "option": option, "note": note] }
+  public var fields: [String: String] {
+    ["path": path, "option": option, "note": note, RecordVersion.key: RecordVersion.written]
+  }
 
   /// The arguments the Mac passes to `board`. The note is the answer's words
   /// when it has any; without one, Board uses the option's text.
@@ -269,8 +278,11 @@ public struct QuestionRefused: Equatable, Sendable {
     self.init(question: answer.question, code: failure.code, message: failure.message)
   }
 
+  /// The refusal in a zone record, or nil when this build cannot read its
+  /// version, the fields do not make one, or the name is not its question's.
   public init?(name: String, fields: [String: String]) {
-    guard let question = fields["question"], let code = fields["code"],
+    guard RecordVersion(fields: fields).isReadable, let question = fields["question"],
+      let code = fields["code"],
       name == "qrefused-" + question
     else { return nil }
     self.init(question: question, code: code, message: fields["message"] ?? "")
@@ -279,7 +291,10 @@ public struct QuestionRefused: Equatable, Sendable {
   public var name: String { "qrefused-" + question }
 
   public var fields: [String: String] {
-    ["question": question, "code": code, "message": message]
+    [
+      "question": question, "code": code, "message": message,
+      RecordVersion.key: RecordVersion.written,
+    ]
   }
 
   private var alreadyAnswered: Bool { code == "plans::answer::already_answered" }

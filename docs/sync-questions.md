@@ -18,6 +18,10 @@ answers back. An answer is not signed and needs no Face ID.
 - A `Question` holds the string fields `plans.open` prints: `path`,
   `question`, `asked`, `session`, `recommendation`, `blocks`, `why`, `note`,
   `mount` and `contextPath`. `options` is a JSON array of `id` and `text`.
+  `v` holds `"1"`, as it does in `QuestionAnswer` and `QuestionRefused`
+  ([versions](sync.md#requests)). The phone shows no `Question` or
+  `QuestionRefused` whose version it cannot read, and the Mac leaves a
+  `QuestionAnswer` whose version it cannot read in iCloud, unrun.
   `board` is the git remote of the mount's repository, from the mount's
   record, or else the mount's last segment, or with no mount the personal
   board's remote.

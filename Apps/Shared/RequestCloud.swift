@@ -125,10 +125,12 @@ struct RequestCloud: Sendable {
       record["currentContent"] = try asset(request.currentContent, id + ".current")
       record["thread"] = try asset(request.thread, id + ".thread")
       record["threadBlob"] = threadBlob
+      record[RecordVersion.key] = RecordVersion.written
       saving.append(record)
     }
     let shared = CKRecord(recordType: "Shared", recordID: name(sharedName))
     shared["at"] = now
+    shared[RecordVersion.key] = RecordVersion.written
     saving.append(shared)
     let stale = existing.values.filter { $0.recordType == "Request" }
       .map(\.recordID).filter { !read.keeps($0.recordName) }
@@ -139,18 +141,23 @@ struct RequestCloud: Sendable {
   }
 
   /// Every answer the phone wrote, whether or not its request is still
-  /// shared, and each `Answer` record `RequestAnswer(name:fields:)` refuses.
+  /// shared, and each `Answer` record `RequestAnswer(name:fields:)` refuses,
+  /// split into those to hold and those to delete.
   func answers() async throws -> (
-    answers: [RequestAnswer], malformed: [RequestAnswer.Malformed]
+    answers: [RequestAnswer], held: [RequestAnswer.Unreadable],
+    deleted: [RequestAnswer.Unreadable]
   ) {
     var answers: [RequestAnswer] = []
-    var malformed: [RequestAnswer.Malformed] = []
+    var refused: [RequestAnswer.Unreadable] = []
     for record in try await all().values where record.recordType == "Answer" {
       do {
         answers.append(try RequestAnswer(name: record.recordID.recordName, fields: strings(record)))
-      } catch { malformed.append(error) }
+      } catch { refused.append(error) }
     }
-    return (answers, malformed)
+    return (
+      answers, refused.filter { $0.disposition == .hold },
+      refused.filter { $0.disposition == .delete }
+    )
   }
 
   /// Removes the records `action` names, in the calls and order
@@ -164,8 +171,8 @@ struct RequestCloud: Sendable {
     }
   }
 
-  func delete(_ malformed: RequestAnswer.Malformed) async throws {
-    try await modify(saving: [], deleting: [name(malformed.name)])
+  func delete(_ unreadable: RequestAnswer.Unreadable) async throws {
+    try await modify(saving: [], deleting: [name(unreadable.name)])
   }
 
   /// The requests the Mac shared, by effect id, and when it last shared.
@@ -195,7 +202,8 @@ struct RequestCloud: Sendable {
       (value as? CKAsset)?.fileURL.flatMap { try? Data(contentsOf: $0) }
     }
     for record in records.values where record.recordType == "Request" {
-      guard let effect = read(record["effect"]), let board = record["board"] as? String,
+      guard RecordVersion(record[RecordVersion.key] as? String).isReadable,
+        let effect = read(record["effect"]), let board = record["board"] as? String,
         let asked = record["asked"] as? Date
       else { continue }
       let request = SharedRequest(
@@ -208,9 +216,13 @@ struct RequestCloud: Sendable {
     return requests
   }
 
-  /// When the Mac last shared, from its `Shared` record.
+  /// When the Mac last shared, from its `Shared` record, or nil when this
+  /// build cannot read its version.
   private func shared(in records: [String: CKRecord]) -> Date? {
-    records[sharedName]?["at"] as? Date
+    guard let record = records[sharedName],
+      RecordVersion(record[RecordVersion.key] as? String).isReadable
+    else { return nil }
+    return record["at"] as? Date
   }
 
   func answer(_ answer: RequestAnswer) async throws {
@@ -226,15 +238,16 @@ struct RequestCloud: Sendable {
     try await modify(saving: [record], deleting: [])
   }
 
-  /// Every reply the phone wrote. A record whose name is not the one its
-  /// fields give is left out.
-  func replies() async throws -> [PhoneReply] {
-    try await all().values.compactMap { record in
+  /// Every reply the phone wrote, and the reasons each `Reply` with a
+  /// version this build cannot read is left in place, by name. A record
+  /// whose name is not the one its fields give is left out.
+  func replies() async throws -> (replies: [PhoneReply], held: [String: String]) {
+    let records = try await all()
+    let replies = records.values.compactMap { record -> PhoneReply? in
       guard record.recordType == "Reply" else { return nil }
-      var fields: [String: String] = [:]
-      for key in ["effect", "text", "sent"] { fields[key] = record[key] as? String }
-      return PhoneReply(name: record.recordID.recordName, fields: fields)
+      return PhoneReply(name: record.recordID.recordName, fields: strings(record))
     }
+    return (replies, held("Reply", in: records))
   }
 
   /// Removes a reply once the Mac has tried to put it.
@@ -289,11 +302,25 @@ struct RequestCloud: Sendable {
   }
 
   /// Every answer to a question the phone wrote, whether or not the question
-  /// is still shared.
-  func questionAnswers() async throws -> [QuestionAnswer] {
-    try await all().values.compactMap { record in
+  /// is still shared, and the reasons each one with a version this build
+  /// cannot read is left in place, by name.
+  func questionAnswers() async throws -> (answers: [QuestionAnswer], held: [String: String]) {
+    let records = try await all()
+    let answers = records.values.compactMap { record -> QuestionAnswer? in
       guard record.recordType == "QuestionAnswer" else { return nil }
       return QuestionAnswer(name: record.recordID.recordName, fields: strings(record))
+    }
+    return (answers, held("QuestionAnswer", in: records))
+  }
+
+  /// The records of `type` whose version this build cannot read, each with
+  /// the reason, by name.
+  private func held(_ type: String, in records: [String: CKRecord]) -> [String: String] {
+    records.values.reduce(into: [:]) { held, record in
+      guard record.recordType == type,
+        let reason = RecordVersion(record[RecordVersion.key] as? String).reason
+      else { return }
+      held[record.recordID.recordName] = reason
     }
   }
 

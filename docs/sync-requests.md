@@ -24,7 +24,9 @@ answers and replies back.
   as a `Request` named by the effect id: the effect's bytes and the blob a
   put replaces, as assets, and the board's git remote, the commit time and
   the blob at the path now. It deletes requests no longer pending, and stamps `Shared`,
-  named `mac`, with the time.
+  named `mac`, with the time. Each record also carries `v`, `"1"`
+  ([versions](sync.md#requests)); the phone shows no `Request` and reads no
+  `Shared` time whose version it cannot read.
 - Each `Request` also holds the thread, as an asset, with every version of
   the request and the owner's replies. The Mac runs
   `board --personal call requests.threads --json` once per read and splits it
@@ -61,7 +63,8 @@ answers and replies back.
   the text and the time, such as `20261030T224454Z`. The Mac puts it with
   `board --personal put /requests/replies/<effect id>/<time> --expect none`, a
   `requests/reply/v1` record that needs no signature and names the effect as
-  `sha256:<effect id>`, then deletes it, whether or not Board took it. That
+  `sha256:<effect id>`, then deletes it, whether or not Board took it. A
+  `Reply` whose `v` the Mac cannot read stays in iCloud unrun. That
   record needs a Board with crumbkit/board#117 or later. A reply approves and
   refuses nothing.
 - The Mac hands each answer to `board --personal answer` and deletes it only

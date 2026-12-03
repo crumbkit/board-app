@@ -25,6 +25,18 @@ answers and replies back. [Requests](sync-requests.md) has the records.
 It also carries the agents' open questions and the owner's answers
 ([questions](sync-questions.md)).
 
+Every record in zone `Requests` carries a string field `v`, its version.
+Both apps write `"1"`. A record with no `v` was written before the field
+existed and reads as version 1. `RecordVersion`
+(Sources/Requests/RecordVersion.swift) reads `v`, and each record's parser
+checks it before any other field. A record with any other `v` comes from a
+newer build, so this build neither uses nor deletes it: the Mac holds an
+`Answer` ([answers](sync-answers.md#held-records)) and leaves a `Reply` or
+`QuestionAnswer` unrun, and the phone does not show a `Request`, `Question`
+or `QuestionRefused` and ignores the `Shared` time. The Mac logs each record
+it leaves this way, with the reason, once per launch (`HeldRecords`).
+Updating the app delivers it.
+
 Each app keeps a copy of the zone's records in memory, with the change token
 of its last read. Each read asks CloudKit only for the changes since that
 token, so a read with nothing new takes one request. When CloudKit says the

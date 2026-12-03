@@ -7,7 +7,8 @@ zone `Requests`.
 ## The record
 
 The phone writes `Answer`, named `answer-<effect id>`, with the effect id
-in `effect` and `approve` or `refuse` in `answer`. An approval carries the
+in `effect`, `approve` or `refuse` in `answer`, and `"1"` in `v`
+([versions](sync.md#requests)). An approval carries the
 armored SSH signature in `signature`; a refusal may carry `reason`.
 `RequestAnswer` (Sources/Requests/RequestAnswer.swift) holds it as
 `approve(signature:)` or `refuse(reason:)`. A signature that is empty or
@@ -15,15 +16,34 @@ only whitespace cannot be built, so the phone never sends an approval
 without one.
 
 On each pass the Mac parses every `Answer` with
-`RequestAnswer(name:fields:)`. A record whose name is not `answer-` and its
-effect id, whose word is neither `approve` nor `refuse`, or that approves
-with no signature is malformed. The Mac deletes it and logs its name and
-the reason. The owner answers again on the phone.
+`RequestAnswer(name:fields:)`, which returns an answer or throws
+`RequestAnswer.Unreadable` with the record's name, the reason and whether to
+hold or delete it. It checks in this order:
+
+1. A record whose `v` this build cannot read is held.
+2. A record whose name is not `answer-` and its effect id is deleted, since
+   no build can deliver it. The Mac logs its name and the reason.
+3. A record whose word is neither `approve` nor `refuse`, or that approves
+   with no signature, is held.
+
+The version check runs first, so the Mac never deletes a record from a newer
+build on the strength of how this build reads its name.
+
+## Held records
+
+The Mac neither runs Board for a held record nor deletes it, and logs its
+name and the reason once per launch. It stays in iCloud until a Mac build
+that can read it delivers it or deletes it, so the owner updates the Mac and
+does not answer again. While it stays, the phone keeps its request hidden,
+because `SentAnswers` hides a request while its `answer-<id>` record exists.
+A held approval can approve only its one effect, whose statement bytes bind
+the signature.
 
 ## Delivery
 
-`AnswerDelivery.pass` (Sources/Requests/AnswerDelivery.swift) deletes the
-malformed records, then for each answer calls `AnswerDelivery.step` and
+`AnswerDelivery.pass` (Sources/Requests/AnswerDelivery.swift) reports each
+held record and leaves it, deletes each record marked for delete, then for
+each answer calls `AnswerDelivery.step` and
 deletes what the step names only after it returns. `step` decides each
 answer from where its effect stands in this pass's read:
 
@@ -46,7 +66,7 @@ The phone hides a request it answered (`SentAnswers`, in
 Sources/Requests/RequestAnswer.swift) until a read of the zone that started
 after the answer was saved holds no `answer-<id>` record. The request then
 shows again if its `Request` record is still there, as it is after a final
-refusal or a deleted malformed answer.
+refusal or after the Mac deleted an answer whose name and effect disagree.
 
 The Mac logs a final refusal with its code. It logs a transient failure
 when it starts and when its code changes, not on every pass
@@ -86,5 +106,14 @@ phone once the setup is fixed.
   effect no longer pending, or Board refuses the retry with
   `board::settings::not_found`, a final code.
 
+- The Mac quits after it classed a record as held: nothing was written, and
+  the next launch classes it again and logs it once more.
+- A newer phone writes a version this Mac cannot read: the record stays
+  held, and the phone keeps the request hidden until a Mac that reads it
+  delivers or deletes it.
+
 No answer is deleted before Board recorded it, refused it with a final
-code, or its effect left `effects/pending/` in a read with no gap for it.
+code, or its effect left `effects/pending/` in a read with no gap for it,
+except a record whose version this build reads and whose name and effect
+disagree. No answer whose version this build cannot read is deleted or
+delivered.
