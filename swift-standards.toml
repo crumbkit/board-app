@@ -2,7 +2,7 @@
 # defines every table here.
 
 schema = "swift-standards/adoption/v1"
-standards = { version = "draft", commit = "91e588fa72e913a9f40848f0605618dfa6d4d76a" }
+standards = { version = "draft", commit = "dada0ccc719de1385e3b6facfb142552dab7ffc1" }
 
 profiles = ["base"]
 
@@ -25,15 +25,25 @@ owners = ["Sources/board-sign/main.swift", "Apps/iOS/PhoneKey.swift"]
 checks = ["bin/check-signing", "review"]
 note = "The only secrets are the two private keys, and each is created in the Secure Enclave. The file each of these two owners writes holds the enclave's wrapped key, which is useless on any other chip, so no secret value reaches a plain file."
 
+[[binding]]
+rule = "BASE-44"
+owners = [".xcode-version", "Package.swift"]
+checks = [
+  "scripts/language-version.sh of crumbkit/trew, which the `compliance` job in .github/workflows/ci.yml runs on every run of ci.yml on main that is not a pull request or a merge-queue run",
+  "review of the xcode-select steps of the `gates` and `apps` jobs in .github/workflows/ci.yml and of the `unsigned` and `dmg` jobs in .github/workflows/release.yml, the only workflows that install Xcode or Swift",
+]
+note = ".xcode-version names an exact Xcode release, and each xcode-select step in ci.yml and release.yml selects the Xcode it names, whose toolchain supplies Swift. Package.swift's first line names its swift-tools-version. A person raises .xcode-version by hand."
+
 [[decision]]
 id = "lanes"
 requirement = """
-- Lane: `gates` in .github/workflows/ci.yml, on each pull request and each push to main, on the xcode-27 image with the Xcode that .xcode-version names. It runs bin/lint, which is the signing check, swift-format and a build with warnings as errors, and bin/test. Its budget is twenty minutes, the job's timeout. The tests that drive OpenSSH run here and under bin/test locally, because macOS installs that tool (BASE-33).
-- Lane: `apps` in .github/workflows/ci.yml, on each pull request and each push to main, on the same image. It runs bin/build-apps, which builds the Mac and iOS apps unsigned. Its budget is thirty minutes, the job's timeout.
+- Lane: `gates` in .github/workflows/ci.yml, on each pull request, each push to main and each run started by hand, on the xcode-27 image with the Xcode that .xcode-version names. It runs bin/lint, which is the signing check, swift-format and a build with warnings as errors, and bin/test. Its budget is twenty minutes, the job's timeout. The tests that drive OpenSSH run here and under bin/test locally, because macOS installs that tool (BASE-33).
+- Lane: `apps` in .github/workflows/ci.yml, on each pull request, each push to main and each run started by hand, on the same image. It runs bin/build-apps, which builds the Mac and iOS apps unsigned. Its budget is thirty minutes, the job's timeout.
+- Lane: `compliance` in .github/workflows/ci.yml, on each push to main and each run started by hand on main, so the newest finished run of ci.yml on main holds a report. It calls crumbkit/trew's reusable compliance.yml at the v0.1.0 commit, which judges BASE-44, runs `trew validate` and `trew report` over standards.toml, and uploads the report as the artifact `compliance`. Nothing waits for it.
 - A merge waits for both lanes by the landing practice, because GitHub offers neither branch protection nor rulesets on this private repository's plan and so requires no check.
 """
-reason = "Both lanes fit their timeouts on every pull request. The apps lane has its own job so that a failure in the package gates reads separately from a failure in an app."
-realizations = [".github/workflows/ci.yml", "bin/lint", "bin/test", "bin/build-apps", ".xcode-version"]
+reason = "Both lanes fit their timeouts on every pull request. The apps lane has its own job so that a failure in the package gates reads separately from a failure in an app. The compliance run publishes main's report for the compliance page and checks nothing a pull request needs. An invalid standards.toml found after merge is safe to find late, because the run then uploads no report, so the compliance page marks board-app's column Superseded and draws every cell as no_report until a later run on main uploads a valid one, and nothing is released from that run."
+realizations = [".github/workflows/ci.yml", "bin/lint", "bin/test", "bin/build-apps", ".xcode-version", "standards.toml"]
 
 [[decision]]
 id = "isolation"
