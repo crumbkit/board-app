@@ -213,7 +213,7 @@ final class QuestionTests: XCTestCase {
     let review = try question(Self.review)
     let answer = try XCTUnwrap(QuestionAnswer(question: review, choice: .option("b"), note: " "))
     XCTAssertEqual(answer.name, "qanswer-" + review.id)
-    XCTAssertEqual(answer.fields, ["path": Self.review, "option": "b", "note": ""])
+    XCTAssertEqual(answer.fields, ["path": Self.review, "option": "b", "note": "", "v": "1"])
     XCTAssertEqual(QuestionAnswer(name: answer.name, fields: answer.fields), answer)
     XCTAssertNil(QuestionAnswer(name: "qanswer-other", fields: answer.fields))
     XCTAssertNil(QuestionAnswer(question: review, choice: nil, note: "x"))
@@ -278,6 +278,46 @@ final class QuestionTests: XCTestCase {
     XCTAssertEqual(refused.fields["code"], "plans::answer::already_answered")
     XCTAssertEqual(QuestionRefused(name: refused.name, fields: refused.fields), refused)
     XCTAssertNil(QuestionRefused(name: "qrefused-x", fields: ["code": "c"]))
+  }
+
+  // MARK: Record versions
+
+  /// `fields` with `v` set to `value`, or removed when it is nil.
+  func versioned(_ fields: [String: String], _ value: String?) -> [String: String] {
+    var fields = fields
+    fields["v"] = value
+    return fields
+  }
+
+  /// Proves a question, an answer to one and a refusal each write `v` "1",
+  /// and that a record with a version this build cannot read is not read.
+  func testAQuestionRecordWithAnUnknownVersionIsNotRead() throws {
+    var question = try question(Self.review)
+    question.boardName = "crumbkit/board"
+    let answer = try XCTUnwrap(QuestionAnswer(question: question, choice: .option("b"), note: ""))
+    let refused = QuestionRefused(question: question.id, code: "c", message: "m")
+    XCTAssertEqual(question.fields["v"], "1")
+    XCTAssertEqual(refused.fields["v"], "1")
+    XCTAssertNil(Question(name: question.id, fields: versioned(question.fields, "2")))
+    XCTAssertNil(QuestionAnswer(name: answer.name, fields: versioned(answer.fields, "2")))
+    XCTAssertNil(QuestionRefused(name: refused.name, fields: versioned(refused.fields, "2")))
+  }
+
+  /// Proves the twin: the same records with `v` "1", and with no `v`, as
+  /// earlier builds wrote them, are read.
+  func testAQuestionRecordWithVersionOneOrNoVersionIsRead() throws {
+    var question = try question(Self.review)
+    question.boardName = "crumbkit/board"
+    let answer = try XCTUnwrap(QuestionAnswer(question: question, choice: .option("b"), note: ""))
+    let refused = QuestionRefused(question: question.id, code: "c", message: "m")
+    for value in ["1", nil] {
+      XCTAssertEqual(
+        Question(name: question.id, fields: versioned(question.fields, value)), question)
+      XCTAssertEqual(
+        QuestionAnswer(name: answer.name, fields: versioned(answer.fields, value)), answer)
+      XCTAssertEqual(
+        QuestionRefused(name: refused.name, fields: versioned(refused.fields, value)), refused)
+    }
   }
 
   func testAnAnswerFromElsewhereFirstIsWordedAsAlreadyAnswered() throws {

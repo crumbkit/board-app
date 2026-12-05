@@ -47,6 +47,8 @@ final class RequestRelay {
   @ObservationIgnored private var readGaps: [String] = []
   /// The transient `board answer` failures logged, by answer.
   @ObservationIgnored private var transient = TransientLog()
+  /// The records left in iCloud unrun that the relay has logged since launch.
+  @ObservationIgnored private var heldRecords = HeldRecords()
   private var board: URL { PersonalBoard.board }
 
   /// Checks the board's HEAD, then shares and answers, every 10 seconds until
@@ -106,17 +108,21 @@ final class RequestRelay {
       sharedSince = try await cloud.share(read, now: now)
       lastShared = now
       cloudProblem = nil
-      let (answers, malformed) = try await cloud.answers()
+      let (answers, held, deleted) = try await cloud.answers()
       try await AnswerDelivery.pass(
-        answers, malformed: malformed, standing: read.standing(of:),
+        answers, held: held, deleted: deleted, standing: read.standing(of:),
         run: { await self.runBoard($0, $1) },
+        hold: { self.logHeld($0.name, reason: $0.reason) },
         delete: {
           self.log("Deleted the answer \($0.name), because \($0.reason)")
           try await self.cloud.delete($0)
         }, finish: { try await self.cloud.finish($0, $1) },
         stepped: { if let line = self.transient.line(for: $0, id: $1) { self.log(line) } })
-      // A reply Board could not take stays in iCloud and is tried again.
-      for reply in try await cloud.replies() where await put(reply) {
+      // A reply Board could not take stays in iCloud and is tried again. A
+      // reply from a newer build stays in iCloud unrun.
+      let replies = try await cloud.replies()
+      for (name, reason) in replies.held { logHeld(name, reason: reason) }
+      for reply in replies.replies where await put(reply) {
         try await cloud.finish(reply)
       }
       // A failed listing leaves the shared questions as they were, and the
@@ -125,7 +131,9 @@ final class RequestRelay {
         questionsGate.finish(at: head, .success(questions))
       }
       if let questions = questionsGate.value { try await cloud.share(questions) }
-      for answer in try await cloud.questionAnswers() {
+      let questionAnswers = try await cloud.questionAnswers()
+      for (name, reason) in questionAnswers.held { logHeld(name, reason: reason) }
+      for answer in questionAnswers.answers {
         // A copy of an answer Board already recorded is deleted unrecorded,
         // so Board does not refuse it as already answered.
         if recordedAnswers.isRepeat(answer) {
@@ -371,6 +379,12 @@ final class RequestRelay {
       log("plans.answer \(answer.path) failed: \(error.localizedDescription)")
       return .failed
     }
+  }
+
+  /// Logs a record left in iCloud unrun, once per launch for each reason.
+  private func logHeld(_ name: String, reason: String) {
+    guard heldRecords.isNew(name, reason: reason) else { return }
+    log("Left the record \(name) in iCloud unrun, because \(reason)")
   }
 
   private func log(_ message: String) {

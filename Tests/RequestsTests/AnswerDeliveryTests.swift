@@ -196,32 +196,51 @@ final class AnswerDeliveryTests: XCTestCase {
 
   /// Runs one pass the way the relay does and returns what it did, in order.
   func pass(
-    _ answers: [RequestAnswer], malformed: [RequestAnswer.Malformed] = [],
+    _ answers: [RequestAnswer], held: [RequestAnswer.Unreadable] = [],
+    deleted: [RequestAnswer.Unreadable] = [],
     standing: @escaping (String) -> AnswerDelivery.Standing = { _ in .pending },
     result: AnswerDelivery.RunResult = .exited
   ) async throws -> [String] {
     var events: [String] = []
     try await AnswerDelivery.pass(
-      answers, malformed: malformed, standing: standing,
+      answers, held: held, deleted: deleted, standing: standing,
       run: { arguments, _ in
         events.append("run \(arguments[2])")
         return result
       },
+      hold: { events.append("hold \($0.name)") },
       delete: { events.append("delete \($0.name)") },
       finish: { id, action in events.append("finish \(id) \(action)") },
       stepped: { step, id in events.append("step \(id) \(step.action)") })
     return events
   }
 
-  /// Proves a pass deletes each malformed record without running Board for
-  /// it, then runs Board for the well-formed answer and only then finishes it.
-  func testAPassDeletesMalformedRecordsAndFinishesAfterBoard() async throws {
-    let bad: RequestAnswer.Malformed
+  /// The reason `RequestAnswer(name:fields:)` gives for a record it refuses.
+  func unreadable(_ name: String, _ fields: [String: String]) throws -> RequestAnswer.Unreadable {
     do {
-      _ = try RequestAnswer(name: "answer-bad", fields: ["effect": "bad", "answer": "approve"])
-      return XCTFail("an approval with no signature parsed")
-    } catch { bad = error }
-    let events = try await pass([try approval()], malformed: [bad])
+      _ = try RequestAnswer(name: name, fields: fields)
+    } catch { return error }
+    struct Parsed: Error {}
+    XCTFail("the record \(name) parsed")
+    throw Parsed()
+  }
+
+  /// Proves a pass runs Board for no held record and deletes none: an
+  /// unknown version and an unknown word are only reported.
+  func testAPassNeitherRunsNorDeletesAHeldRecord() async throws {
+    let newer = try unreadable("answer-new", ["v": "2", "effect": "new", "answer": "approve"])
+    let word = try unreadable("answer-word", ["effect": "word", "answer": "withdraw"])
+    let events = try await pass([], held: [newer, word])
+    XCTAssertEqual(events, ["hold answer-new", "hold answer-word"])
+  }
+
+  /// Proves the twin: a pass deletes a record whose name and effect disagree
+  /// without running Board for it, and still runs Board for the good answer
+  /// in the same pass, finishing it only afterwards.
+  func testAPassDeletesAMismatchedRecordAndDeliversAGoodAnswer() async throws {
+    let bad = try unreadable("answer-bad", ["effect": "other", "answer": "refuse"])
+    XCTAssertEqual(bad.disposition, .delete)
+    let events = try await pass([try approval()], deleted: [bad])
     XCTAssertEqual(
       events,
       [

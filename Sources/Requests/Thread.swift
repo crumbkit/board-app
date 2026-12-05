@@ -250,12 +250,16 @@ public struct PhoneReply: Equatable, Sendable {
   public var name: String { "reply-\(effect)-\(stamp)" }
 
   /// The zone record's fields.
-  public var fields: [String: String] { ["effect": effect, "text": text, "sent": stamp] }
+  public var fields: [String: String] {
+    ["effect": effect, "text": text, "sent": stamp, RecordVersion.key: RecordVersion.written]
+  }
 
-  /// The reply in a zone record, or nil when the fields do not make one or
-  /// the record's name is not the one they give.
+  /// The reply in a zone record, or nil when this build cannot read its
+  /// version, the fields do not make one, or the record's name is not the
+  /// one they give.
   public init?(name: String, fields: [String: String]) {
-    guard let effect = fields["effect"], let text = fields["text"],
+    guard RecordVersion(fields: fields).isReadable, let effect = fields["effect"],
+      let text = fields["text"],
       let sent = fields["sent"].flatMap(replyTime),
       let reply = PhoneReply(effect: effect, text: text, sent: sent), reply.name == name
     else { return nil }

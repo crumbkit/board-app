@@ -203,6 +203,26 @@ final class ThreadTests: XCTestCase {
     XCTAssertNotNil(PhoneReply(name: phone.name, fields: phone.fields))
   }
 
+  /// Proves a reply writes `v` "1", and a zone reply with a version this
+  /// build cannot read is not read, so the Mac never puts it.
+  func testAZoneReplyWithAnUnknownVersionIsNotRead() throws {
+    let phone = try XCTUnwrap(PhoneReply(effect: Self.latestID, text: "Yes", sent: Self.sent))
+    XCTAssertEqual(phone.fields["v"], "1")
+    var fields = phone.fields
+    fields["v"] = "2"
+    XCTAssertNil(PhoneReply(name: phone.name, fields: fields))
+  }
+
+  /// Proves the twin: a zone reply with `v` "1", or with no `v`, is read.
+  func testAZoneReplyWithVersionOneOrNoVersionIsRead() throws {
+    let phone = try XCTUnwrap(PhoneReply(effect: Self.latestID, text: "Yes", sent: Self.sent))
+    var fields = phone.fields
+    fields["v"] = nil
+    XCTAssertEqual(PhoneReply(name: phone.name, fields: fields), phone)
+    fields["v"] = "1"
+    XCTAssertEqual(PhoneReply(name: phone.name, fields: fields), phone)
+  }
+
   /// Proves a blank reply and one to a malformed id are refused, each beside
   /// an admitted twin.
   func testABlankReplyOrAMalformedIDIsRefused() {
