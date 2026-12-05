@@ -3,38 +3,63 @@
 import CryptoKit
 import Foundation
 import LocalAuthentication
+import Pairing
 import Requests
 import SSHSig
+import UIKit
 
 enum PhoneKey {
   private static var file: URL {
     URL.applicationSupportDirectory.appendingPathComponent("secure-enclave-key")
   }
 
-  /// The key, made on first use. A blob that does not load, such as one
-  /// restored from a backup onto another phone, is replaced by a new key, which
-  /// the owner then pairs again.
+  /// The key, made on first use. Only a blob that this chip cannot use, such
+  /// as one restored from a backup onto another phone, is replaced by a new
+  /// key, which the owner then pairs again. Any other failure is thrown and
+  /// leaves the blob, so a passing failure never replaces a paired key.
   static func load() throws -> SecureEnclave.P256.Signing.PrivateKey {
-    if FileManager.default.fileExists(atPath: file.path) {
-      // A read that fails is thrown, so a passing failure never replaces a
-      // paired key. Only a blob that this chip cannot use is replaced.
-      let blob = try Data(contentsOf: file)
-      if let key = try? SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: blob) {
-        return key
-      }
-      try FileManager.default.removeItem(at: file)
+    try KeyBlob.load(file, decode: decode) {
+      let key = try SecureEnclave.P256.Signing.PrivateKey(accessControl: access())
+      return (key, key.dataRepresentation)
     }
-    let key = try SecureEnclave.P256.Signing.PrivateKey(accessControl: access())
-    try FileManager.default.createDirectory(
-      at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-    try key.dataRepresentation.write(
-      to: file, options: [.withoutOverwriting, .completeFileProtection])
-    // The blob is useless on any other phone, so a backup has no use for it.
-    var values = URLResourceValues()
-    values.isExcludedFromBackup = true
-    var excluded = file
-    try excluded.setResourceValues(values)
-    return key
+  }
+
+  /// The stored blob as a key, or why it is not one. CryptoKit's
+  /// documentation does not say which error a blob from another chip raises;
+  /// reports say it is CryptoTokenKit's corruptedData, code -3. A
+  /// `CryptoKitError` or that error, while the phone is unlocked before the
+  /// decode and after it fails, makes the blob unusable. Every other error,
+  /// and any error while the phone is locked at either point, is transient:
+  /// a Security framework error such as errSecInteractionNotAllowed, a
+  /// LocalAuthentication error, or an error of a type not named here.
+  /// `KeyBlob.failure` holds the rule.
+  private static func decode(_ blob: Data) -> KeyBlob.Decoded<SecureEnclave.P256.Signing.PrivateKey>
+  {
+    let unlockedBefore = isProtectedDataAvailable
+    do {
+      return .key(try SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: blob))
+    } catch {
+      return KeyBlob.failure(
+        error, rejectedByKeyType: error is CryptoKitError, unlockedBefore: unlockedBefore,
+        unlockedAfter: isProtectedDataAvailable)
+    }
+  }
+
+  /// Whether the phone is unlocked, so files with complete protection can be
+  /// read. UIApplication belongs to the main actor and `load` also runs off
+  /// it, so off the main thread the flag is read with `DispatchQueue.main.sync`,
+  /// which blocks until the main queue runs it. Never block the main thread
+  /// waiting on `load`, `publicKey`, `proof` or `approve`, such as with a
+  /// semaphore or a synchronous wrapper around a task: the main queue could
+  /// then never run the read, and the app would deadlock. Call them from the
+  /// main thread directly or await them.
+  private static var isProtectedDataAvailable: Bool {
+    if Thread.isMainThread {
+      return MainActor.assumeIsolated { UIApplication.shared.isProtectedDataAvailable }
+    }
+    return DispatchQueue.main.sync {
+      MainActor.assumeIsolated { UIApplication.shared.isProtectedDataAvailable }
+    }
   }
 
   /// Who may use the key: the owner, by the biometry enrolled when it was made.
